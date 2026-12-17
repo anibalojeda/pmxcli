@@ -24,6 +24,10 @@ proxmoxcli vm-status -help
 
 Keep the executable beside `pve-api.json`. The link points into this checkout, so moving it will break the link. Add the PATH line to your shell profile if needed. If Python is installed elsewhere, use `python3 ./proxmoxcli -help` from this directory.
 
+## Check the version
+
+Run `proxmoxcli --version` to print the local client version without connecting to a server. Aliases include `version`, `-version`, `-v` and `-V`. To query the connected Proxmox VE server version, use `proxmoxcli get-version`.
+
 ## Try it offline
 
 Help and previews need no credentials. Search by command name, path or description instead of scrolling through all 716 entries.

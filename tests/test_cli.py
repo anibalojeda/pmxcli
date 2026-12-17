@@ -24,6 +24,12 @@ class OfflineTests(unittest.TestCase):
         block.start()
         self.addCleanup(block.stop)
 
+    def test_version_offline(self):
+        for option in ("--version", "-version", "-v", "-V", "version"):
+            main([option])
+        self.assertEqual(self.output.getvalue().splitlines(),
+                         ["proxmoxcli " + cli["__version__"]] * 5)
+
     def test_catalog(self):
         routes = set()
         for name, (method, path, *_) in cli["CAT"].items():
