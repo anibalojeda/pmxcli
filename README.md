@@ -1,3 +1,5 @@
+<img width="1774" height="887" alt="ProxmoxCLI retro terminal logo" src="https://github.com/user-attachments/assets/8d6faed6-e5d8-41b8-b39b-b616bb00c7c9" />
+
 # proxmoxcli
 
 I built ProxmoxCLI to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
