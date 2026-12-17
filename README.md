@@ -168,8 +168,3 @@ brew upgrade proxmoxcli
 - ✅ Version 0.1.0 verified
 - ✅ Offline command tests passed
 - ✅ Existing manual installation preserved during testing
-
-### Repositories
-
-- [Homebrew Tap](https://github.com/anibalojeda/homebrew-tap)
-- [ProxmoxCLI](https://github.com/anibalojeda/proxmoxcli)
