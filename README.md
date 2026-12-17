@@ -1,4 +1,5 @@
-<img width="1774" height="887" alt="ProxmoxCLI retro terminal logo" src="https://github.com/user-attachments/assets/8d6faed6-e5d8-41b8-b39b-b616bb00c7c9" />
+<img width="1774" height="887" alt="ProxmoxCLI Logo with Transparent Background" src="https://github.com/user-attachments/assets/4e8ff4dd-cbe5-45b3-92fc-0d7da06f5c35" />
+
 
 # proxmoxcli
 
