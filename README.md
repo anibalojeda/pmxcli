@@ -1,8 +1,10 @@
 # proxmoxcli
 
-A standalone Python command-line client for Proxmox Virtual Environment. Inspect a node, find a VM by name, or prepare a change without opening a browser. Uses the Python standard library and HTTPS. No curl or Python packages are required at runtime.
+I built ProxmoxCLI to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
 
-The bundled API catalog covers 716 operations from the public Proxmox VE API viewer. Coverage means the CLI knows the routes and parameters. Server versions, permissions and authentication requirements vary. The operations have not all been tested on a live system.
+I designed ProxmoxCLI to feel familiar to anyone who uses the AWS CLI. Once you configure an API token, you can start a VM or take a snapshot from your own terminal without opening the Proxmox web interface or logging in over SSH.
+
+The Python client includes searchable help for 716 API operations. I can preview a change offline and check the request before sending it. Commands that make changes require an explicit --execute flag.
 
 ## Install on macOS or Linux
 
