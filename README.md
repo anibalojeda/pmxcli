@@ -146,3 +146,30 @@ GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). G
 
 ## Disclaimer
 ProxmoxCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
+
+## Homebrew
+
+### Installation
+
+```sh
+brew install anibalojeda/tap/proxmoxcli
+```
+
+### Update
+
+```sh
+brew upgrade proxmoxcli
+```
+
+### Verification
+
+- ✅ Public Homebrew tap published
+- ✅ Installation from GitHub tested successfully
+- ✅ Version 0.1.0 verified
+- ✅ Offline command tests passed
+- ✅ Existing manual installation preserved during testing
+
+### Repositories
+
+- [Homebrew Tap](https://github.com/anibalojeda/homebrew-tap)
+- [ProxmoxCLI](https://github.com/anibalojeda/proxmoxcli)
