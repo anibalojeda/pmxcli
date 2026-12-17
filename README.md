@@ -1,4 +1,4 @@
-<img width="1618" height="354" alt="proxmoxclilogo" src="https://github.com/user-attachments/assets/3f4c2d23-1ee0-428e-86e1-e4793534057a" />
+<img width="1916" height="417" alt="proxmoxcli_logo" src="https://github.com/user-attachments/assets/b99da631-7b88-41c2-9403-718b26f76899" />
 
 
 # proxmoxcli
