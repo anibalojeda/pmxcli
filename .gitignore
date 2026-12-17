@@ -1,0 +1,16 @@
+.proxmox/
+config
+key
+*.pem
+*.key
+*.crt
+.env*
+*session*.json
+*secret*.json
+*token*.json
+params*.json
+apidoc.js
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/

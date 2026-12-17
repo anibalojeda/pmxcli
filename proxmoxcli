@@ -1,0 +1,330 @@
+#!/usr/bin/python3
+"""Proxmox VE command line."""
+import argparse
+from collections import Counter
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import ssl
+import stat
+import sys
+
+CONFIG = Path.home() / ".proxmox/config"
+
+
+def config(path):
+    with path.open() as f:
+        st = os.fstat(f.fileno())
+        if st.st_uid != os.getuid() or st.st_mode & 0o077 or not stat.S_ISREG(st.st_mode):
+            raise ValueError("Use an owner-only config file (chmod 600 ~/.proxmox/config).")
+        opts = {}
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            name, sep, val = line.partition("=")
+            name = name.strip()
+            if not sep or name not in ("cluster", "key", "port", "fingerprint") or name in opts:
+                raise ValueError("Invalid or duplicate config setting.")
+            opts[name] = val.strip()
+    host = opts.get("cluster", "")
+    if not host or any(c in host for c in "/ @?#"):
+        raise ValueError("Set cluster to a hostname or IP without a URL scheme.")
+    token = opts.get("key", "")
+    identity, _, secret = token.partition("=")
+    if not secret or "!" not in identity or "@" not in identity or not token.isascii() or not token.isprintable():
+        raise ValueError("Expected key=user@realm!token-id=secret.")
+    port = opts.get("port") or "8006"
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise ValueError("Invalid port.")
+    pin = opts.get("fingerprint", "").replace(":", "").lower()
+    if "fingerprint" in opts and (len(pin) != 64 or any(c not in "0123456789abcdef" for c in pin)):
+        raise ValueError("Invalid SHA-256 certificate fingerprint.")
+    return host, int(port), token, pin
+
+
+def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None):
+    host, port, token, pin = settings
+    context = ssl.create_default_context()
+    if pin:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    conn = http.client.HTTPSConnection(host, port, context=context, timeout=12)
+    try:
+        conn.connect()
+        if pin and hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() != pin:
+            raise ValueError("Certificate fingerprint changed. Verify it before updating config.")
+        headers = dict(headers or {})
+        if "Cookie" not in headers and not (endpoint=="access/ticket" and method=="POST"):
+            headers["Authorization"] = "PVEAPIToken=" + token
+        conn.request(method, "/api2/json/" + endpoint, body=body, headers=headers)
+        response = conn.getresponse()
+        if not 200 <= response.status < 300:
+            raise ValueError(f"HTTP {response.status} from Proxmox. Check parameters and permissions.")
+        if output:
+            with open(output, "xb") as stream:
+                shutil.copyfileobj(response, stream)
+            return {"saved":output}
+        if response.status == 204:
+            return None
+        return json.load(response)["data"]
+    finally:
+        conn.close()
+
+
+def table(headers, rows):
+    rows = [headers] + [[str(x) for x in row] for row in rows]
+    widths = [max(map(len, col)) for col in zip(*rows)]
+    for row in rows:
+        print("  ".join(x.ljust(w) for x,w in zip(row,widths)).rstrip())
+
+
+def gib(value):
+    return "-" if value is None else f"{value / 2**30:.1f}"
+
+
+def resources(items):
+    guests = sorted((x for x in items if x["type"] in ("qemu","lxc")), key=lambda x:x["vmid"])
+    for kind, label in [("qemu","VMs"),("lxc","Containers")]:
+        counts = Counter(g["status"] for g in guests if g["type"] == kind)
+        print(label, sum(counts.values()), " ".join(f"{n} {s}" for s,n in sorted(counts.items())))
+    table(["ID","Type","Name","Node","State","vCPU","RAM GiB"], [
+        [g["vmid"],g["type"],g.get("name","-"),g["node"],g["status"],g.get("maxcpu","-"),gib(g.get("maxmem"))]
+        for g in guests])
+    stores = sorted((s for s in items if s["type"]=="storage"),key=lambda s:s["id"])
+    print("\nStorage by name (shared pools may appear more than once)")
+    table(["Node","Storage","State","Used GiB","Total GiB"],[
+        [s["node"],s["storage"],s["status"],gib(s.get("disk")),gib(s.get("maxdisk"))] for s in stores])
+
+
+def cluster(settings, status, items):
+    info = next((x for x in status if x["type"]=="cluster"), None)
+    print(f"Server {settings[0]}:{settings[1]}")
+    if info:
+        print("Cluster",info["name"],"  Quorum", {1:"yes",0:"no"}.get(info.get("quorate"),"unknown"))
+    else:
+        print("Standalone node (no cluster record returned)")
+    nodes = [n for n in items if n["type"]=="node"]
+    print("Nodes",len(nodes))
+    table(["Node","State","CPUs","CPU use","Used GiB","RAM GiB","Uptime"],[
+        [n["node"],n["status"],n.get("maxcpu","-"),f"{n['cpu']:.1%}" if "cpu" in n else "-",
+         gib(n.get("mem")),gib(n.get("maxmem")),f"{n['uptime']//86400}d {n['uptime']//3600%24}h" if "uptime" in n else "-"]
+        for n in nodes])
+
+
+import re
+import shutil
+import secrets
+from urllib.parse import urlencode, quote
+from contextlib import ExitStack
+
+HELP = ("-h", "-help", "--help")
+CAT = json.loads(Path(__file__).resolve().with_name("pve-api.json").read_text())
+FIELDS = re.compile(r"{([^}]+)}")
+
+
+def index(search=""):
+    print(f"""proxmoxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
+  resources    Guest and storage summary
+  cluster      Cluster and node summary
+  help WORD    Filter commands by name, path or description
+  COMMAND -help    Show parameters and required fields
+  --json       JSON for summaries (default for API operations)
+  --preview    Offline preview, no connection
+  --execute    Send a POST, PUT or DELETE. Without it these only preview.
+  --params-file FILE    JSON object for parameters, use - for stdin
+  --param KEY=VALUE     Indexed fields such as net0
+
+Examples for offline use
+  proxmoxcli help snapshot
+  proxmoxcli vm-status -help
+  proxmoxcli vm-start --node pve --vmid 100 --preview
+
+API names follow method and path, with short vm-* and ct-* commands.
+GET runs immediately unless previewed. * does not accept API tokens.
+Public schema from https://pve.proxmox.com/pve-docs/api-viewer/
+""")
+    for name,(method,path,desc,token,_) in CAT.items():
+        if search.lower() in (name+" "+path+" "+desc).lower():
+            print(f"{name:58} {method:6} {path}" + ("" if token else " *"))
+
+
+def parser_for(name):
+    summary = name in ("resources","cluster")
+    spec = CAT.get(name)
+    desc = "Guest and storage summary" if name=="resources" else "Cluster and node summary"
+    if spec:
+        method,path,description,token,params = spec
+        desc = f"{method} {path}\n{description}\n"
+        if not token and name=="post-access-ticket":
+            desc += "Ticket login uses credentials supplied through --params-file, without token authentication.\n"
+        elif not token:
+            desc += "API tokens unsupported. Use --session-file for an existing session.\n"
+        if method != "GET":
+            desc += "Preview only unless --execute is supplied. Check the target before executing.\n"
+        if path.endswith("/upload"):
+            desc += "Use --filename with a local file path for multipart upload.\n"
+    p=argparse.ArgumentParser(prog="proxmoxcli "+name,description=desc,add_help=False,
+        allow_abbrev=False,formatter_class=argparse.RawTextHelpFormatter,
+        usage="%(prog)s [options]")
+    p.add_argument(*HELP,action="help",help="Show command help")
+    p.add_argument("--json",action="store_true",help="Print JSON")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--preview",action="store_true",help="Show request without network access")
+    if name=="vm-status":
+        p.usage="%(prog)s [vmid] NAME_OR_ID [options]"
+        p.description+="\nEnter an exact VM name or ID to discover its node. Example: proxmoxcli vm-status 101"
+        p.add_argument("target",nargs="*",metavar="NAME_OR_ID",help="VM name or ID, optionally preceded by vmid. Replaces both required fields.")
+    if summary:return p
+    if method!="GET":
+        mode.add_argument("--execute",action="store_true",help="Send this operation once")
+    if not token and name!="post-access-ticket":
+        p.add_argument("--session-file",help="Owner-only JSON file with ticket and csrf fields")
+    if path.endswith("/download"):
+        p.add_argument("--save-as",help="New local file for the downloaded data")
+    p.add_argument("--params-file",help="JSON parameters from a file or - for stdin. Use for secrets.")
+    p.add_argument("--param",action="append",default=[],metavar="KEY=VALUE",help="Indexed field, e.g. net0=VALUE")
+    group=p.add_argument_group("API fields (* required)")
+    for key,meta in params.items():
+        text=("* " if not meta.get("optional") else "")+(meta.get("description") or "")
+        if meta.get("enum"):text+=" Choices: "+", ".join(map(str,meta["enum"]))
+        if "default" in meta:text+=" Default: "+str(meta["default"])
+        if "[n]" in key:
+            group.add_argument("--"+key,help=(text+" Use --param "+key.replace("[n]","0")+"=VALUE").replace("%","%%"),dest="field_"+key,action="append",metavar="VALUE")
+        else:
+            group.add_argument("--"+key,dest="field_"+key,action="append",metavar=(meta.get("type") or "value").upper(),help=text.replace("%","%%"))
+    return p
+
+
+def parameters(args,path,schema):
+    values={}
+    if args.params_file:
+        values=json.load(sys.stdin) if args.params_file=="-" else json.loads(Path(args.params_file).read_text())
+        if not isinstance(values,dict):raise ValueError("Expected a JSON object")
+    for k,v in vars(args).items():
+        if k.startswith("field_") and v is not None:
+            if k[6:] in values:raise ValueError("Duplicate field "+k[6:])
+            values[k[6:]]=v if len(v)>1 else v[0]
+    for item in args.param:
+        key,sep,value=item.partition("=")
+        if not sep:raise ValueError("Use --param KEY=VALUE")
+        if key in values:raise ValueError("For repeated fields use a JSON array or repeat the named option")
+        values[key]=value
+    for k in values:
+        if "[n]" in k or (k not in schema and re.sub(r"\d+$","[n]",k) not in schema):
+            raise ValueError("Unknown API field. Check command help and replace [n] with a number.")
+    missing=[k for k,v in schema.items() if not v.get("optional") and k not in values]
+    if missing:raise ValueError("Required fields: "+", ".join(missing))
+    def substitute(m):
+        val=values.pop(m[1])
+        if not isinstance(val,(str,int)) or str(val) in ("",".","..") or ("/" in str(val) and (m[1]!="volume" or any(x in ("",".","..") for x in str(val).split("/")))) or "\\" in str(val):
+            raise ValueError("Invalid path field "+m[1])
+        return quote(str(val),safe="")
+    endpoint=FIELDS.sub(substitute,path).lstrip("/")
+    def encode(v):
+        if isinstance(v,bool):return int(v)
+        if isinstance(v,dict):return json.dumps(v)
+        if v is None:raise ValueError("Null field")
+        return v
+    return endpoint,[(k,encode(i)) for k,v in values.items() for i in (v if isinstance(v,list) else [v])]
+
+
+def upload(fields,headers,stack):
+    data=dict(fields)
+    file=Path(data.pop("filename"))
+    if "tmpfilename" in data or not re.fullmatch(r"[\w. +()-]+",file.name):
+        raise ValueError("Use a local filename without special characters and omit tmpfilename.")
+    stream=stack.enter_context(file.open("rb"))
+    boundary=secrets.token_hex(24)
+    headers["Content-Type"]="multipart/form-data; boundary="+boundary
+    prefix=b""
+    for k,v in data.items():
+        prefix+=f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    prefix+=f'--{boundary}\r\nContent-Disposition: form-data; name="filename"; filename="{file.name}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()
+    suffix=f"\r\n--{boundary}--\r\n".encode()
+    headers["Content-Length"]=str(len(prefix)+os.fstat(stream.fileno()).st_size+len(suffix))
+    def chunks():
+        yield prefix
+        yield from iter(lambda:stream.read(1024*1024),b"")
+        yield suffix
+    return chunks()
+
+
+def main(argv):
+    if not argv or argv[0] in HELP+("help","commands"):
+        return index(" ".join(argv[1:]))
+    if argv[0]=="--json" and len(argv)>1:argv=argv[1:]+["--json"]
+    name=argv[0]
+    if name not in CAT and name not in ("cluster","resources"):
+        raise ValueError("Unknown command. Use proxmoxcli -help")
+    args=parser_for(name).parse_args(argv[1:])
+    if name not in CAT:
+        if args.preview:return print("Preview only: GET /cluster/resources"+(" and GET /cluster/status" if name=="cluster" else ""))
+        settings=config(CONFIG)
+        items=fetch(settings,"cluster/resources")
+        if name=="resources":
+            return print(json.dumps(items,indent=2)) if args.json else resources(items)
+        status=fetch(settings,"cluster/status")
+        nodes=[x for x in items if x["type"]=="node"]
+        return print(json.dumps(dict(status=status,nodes=nodes),indent=2)) if args.json else cluster(settings,status,nodes)
+    method,path,_,token,schema=CAT[name]
+    if name=="vm-status" and args.target:
+        target=args.target
+        if len(target)==2 and target[0]=="vmid":
+            target=target[1:]
+        if len(target)!=1 or not target[0].strip() or args.field_vmid or args.params_file or args.param:
+            raise ValueError("Use vm-status NAME_OR_ID or vm-status --node NODE --vmid ID")
+        value=target[0]
+        if args.field_node and len(args.field_node)!=1:
+            raise ValueError("Specify only one node")
+        if args.preview:
+            print("PREVIEW ONLY, no request sent: GET /cluster/resources to resolve",value,
+                  "then GET /nodes/{node}/qemu/{vmid}/status/current")
+            return
+        guests=fetch(config(CONFIG),"cluster/resources")
+        matches=[g for g in guests if g["type"]=="qemu"
+                 and (not args.field_node or g["node"]==args.field_node[0])
+                 and (str(g["vmid"])==value if value.isdecimal() else
+                      (g.get("name") or "").casefold()==value.casefold())]
+        if not matches:
+            raise ValueError("No matching VM visible. Check proxmoxcli resources.")
+        if len(matches)>1:
+            raise ValueError("Multiple matches. Use a VM ID: "+", ".join(str(g["vmid"]) for g in matches))
+        args.field_node=[matches[0]["node"]]
+        args.field_vmid=[str(matches[0]["vmid"])]
+    endpoint,fields=parameters(args,path,schema)
+    if args.preview or (method!="GET" and not args.execute):
+        print("PREVIEW ONLY, no request sent:",method,"/"+endpoint)
+        print("Parameter names:",", ".join(k for k,v in fields) or "(none)")
+        if method!="GET":print("Use --execute only when ready to send this operation.")
+        return
+    headers={}
+    if not token and name!="post-access-ticket":
+        if not args.session_file:raise ValueError("API tokens unsupported for this operation. See command help.")
+        f=Path(args.session_file)
+        if f.stat().st_mode & 0o077 or f.stat().st_uid!=os.getuid():raise ValueError("Use a private session file (600)")
+        session=json.loads(f.read_text())
+        headers={"Cookie":"PVEAuthCookie="+session["ticket"],"CSRFPreventionToken":session["csrf"]}
+    output=getattr(args,"save_as",None)
+    if path.endswith("/download") and (not output or Path(output).exists()):
+        raise ValueError("Specify a new destination with --save-as")
+    with ExitStack() as stack:
+        body=None
+        if method in ("GET","DELETE"):
+            if fields:endpoint+="?"+urlencode(fields)
+        elif path.endswith("/upload"):
+            body=upload(fields,headers,stack)
+        else:
+            headers["Content-Type"]="application/x-www-form-urlencoded"
+            body=urlencode(fields).encode()
+        result=fetch(config(CONFIG),endpoint,method,body,headers,output)
+        print(json.dumps(result,indent=2))
+
+
+if __name__=="__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError,ValueError,http.client.HTTPException,KeyError,TypeError) as exc:
+        sys.exit(f"proxmoxcli: {exc}")

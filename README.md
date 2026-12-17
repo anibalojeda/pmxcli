@@ -1,0 +1,136 @@
+# proxmoxcli
+
+A standalone Python command-line client for Proxmox Virtual Environment. Inspect a node, find a VM by name, or prepare a change without opening a browser. Uses the Python standard library and HTTPS. No curl or Python packages are required at runtime.
+
+The bundled API catalog covers 716 operations from the public Proxmox VE API viewer. Coverage means the CLI knows the routes and parameters. Server versions, permissions and authentication requirements vary. The operations have not all been tested on a live system.
+
+## Install on macOS or Linux
+
+Use Python 3.9 or newer. From the repository root, run:
+
+```sh
+/usr/bin/python3 --version
+chmod +x proxmoxcli
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/proxmoxcli" "$HOME/.local/bin/proxmoxcli"
+export PATH="$HOME/.local/bin:$PATH"
+proxmoxcli vm-status -help
+```
+
+Keep the executable beside `pve-api.json`. The link points into this checkout, so moving it will break the link. Add the PATH line to your shell profile if needed. If Python is installed elsewhere, use `python3 ./proxmoxcli -help` from this directory.
+
+## Try it offline
+
+Help and previews need no credentials. Search by command name, path or description instead of scrolling through all 716 entries.
+
+```sh
+proxmoxcli -help
+proxmoxcli help snapshot
+proxmoxcli help vm-
+proxmoxcli vm-create --help
+proxmoxcli vm-status 101 --preview
+```
+
+## Connect to Proxmox
+
+Create a dedicated API token under **Datacenter → Permissions → API Tokens**. For inventory, start with read-only access such as PVEAuditor on the required paths. With privilege separation, effective access is limited by both the user and the token. Grant only what the intended operation needs.
+
+Create a private configuration file outside the repository. If one already exists, edit it in place.
+
+```sh
+mkdir -p ~/.proxmox
+chmod 700 ~/.proxmox
+(umask 077 && touch ~/.proxmox/config)
+chmod 600 ~/.proxmox/config
+${EDITOR:-vi} ~/.proxmox/config
+```
+
+Example configuration with placeholders:
+
+```ini
+cluster=pve.example.org
+key=reader@pve!inventory=REPLACE_WITH_TOKEN_SECRET
+# port=8006
+# fingerprint=REPLACE_WITH_VERIFIED_SHA256_CERTIFICATE_FINGERPRINT
+```
+
+- **cluster** accepts a hostname or IP without a scheme, port or path.
+- **key** combines the complete token ID and secret, separated by an equals sign. Do not add quotes or the PVEAPIToken prefix.
+- **port** defaults to 8006.
+- **fingerprint** is optional. Without it, the client checks the certificate chain and hostname using Python's trusted CAs. A configured SHA-256 pin replaces those checks with an exact certificate match. Verify the pin independently through the server console. After certificate renewal, verify the replacement before changing the pin.
+
+Keep credentials out of source control, shell history, screenshots and issues. Use a dedicated account for read-only work.
+
+## Read live information
+
+These examples contact the configured host. Replace the sample node, ID and name with your own.
+
+| Command | Result |
+| --- | --- |
+| `proxmoxcli cluster` | Node health, uptime, CPU, memory and quorum when available |
+| `proxmoxcli resources` | VMs, containers, states and storage usage by storage name |
+| `proxmoxcli resources --json` | Raw cluster resource records |
+| `proxmoxcli vm-list --node lab` | QEMU guests on one node |
+| `proxmoxcli ct-list --node lab` | LXC containers on one node |
+| `proxmoxcli vm-status demo-linux` | Status by exact case-insensitive name |
+| `proxmoxcli vm-status 101` | Discover the node and request VM status |
+| `proxmoxcli vm-config --node lab --vmid 101` | VM settings and disk assignments |
+| `proxmoxcli get-pools` | Visible resource pools |
+| `proxmoxcli get-access-permissions --path /` | Effective permissions at the root |
+
+Only `vm-status` supports the positional name or ID shortcut, including `vm-status vmid demo-linux`. Duplicate names require an ID. For a direct lookup, specify both `--node lab --vmid 101`. Storage names can share one backing pool. Do not sum capacity across aliases.
+
+## Prepare a VM without creating it
+
+```sh
+proxmoxcli vm-create \
+  --node lab --vmid 901 --name demo-linux \
+  --pool lab-pool --cores 1 --memory 1024 --ostype l26 \
+  --scsihw virtio-scsi-single \
+  --param scsi0=lab-storage:32 \
+  --param net0=virtio,bridge=vmbr0 \
+  --preview
+```
+
+This describes an empty Linux VM with 1 GiB RAM, a 32 GiB disk and one network interface. It does not install an OS. The optional resource pool controls grouping and permissions. The storage name determines where the disk is allocated.
+
+**GET requests run immediately. POST, PUT and DELETE default to preview.** Explicit `--preview` never connects and cannot be combined with `--execute`. A preview shows the route and parameter names. It cannot check live permissions, free IDs, capacity or whether a request is safe. To submit a reviewed change, replace `--preview` with `--execute`. There is no additional prompt. A returned task ID indicates submission. Check the task result before assuming success or retrying.
+
+## Use the API catalog
+
+Most names combine the HTTP method and path, with path fields written as `by-FIELD`. For example, `get-nodes-by-node-status --node lab` reads node status. Common VM and container actions use shorter names. Run `proxmoxcli COMMAND -help` for the exact route, required fields and descriptions.
+
+- API commands print JSON by default. Use `--param net0=VALUE` for indexed fields such as net[n].
+- Pass a JSON object through `--params-file FILE` or `--params-file -` for stdin. Prefer stdin or a private file for secrets. Use arrays for repeated values. Protect output that may include credentials.
+- Five routes marked with an asterisk do not accept API tokens. Ticket login uses supplied credentials. Other restricted routes require an existing owner-only JSON session file with `ticket` and `csrf` fields via `--session-file`. The standard config is still required.
+- Upload uses a local `--filename`. File restore downloads require a new destination via `--save-as`. Interactive console connections and task monitoring are not implemented by the route catalog.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| HTTP 401 | Token ID, secret, realm and expiration |
+| HTTP 403 | Token and user permissions on each relevant path. For VM creation check VM.Allocate on the VM or pool, Datastore.AllocateSpace on storage, and SDN.Use on the selected bridge. Verify the pool exists. |
+| HTTP 400 | Required fields, parameter format and API support on the installed release |
+| Empty inventory | VM.Audit coverage and permission propagation |
+| Fingerprint mismatch | Verify the server identity independently before updating the pin |
+| Unknown command | Search with `proxmoxcli help WORD` and check the installed catalog |
+
+## Development and provenance
+
+Run the offline tests from the project root with `python3 -m unittest discover -s tests -v`. They use synthetic data and block outbound connections. Do not run write tests against production.
+
+The catalog is derived from the [Proxmox VE API viewer](https://pve.proxmox.com/pve-docs/api-viewer/). To regenerate it in a development checkout, download the public schema and review the diff before installation:
+
+```sh
+curl -fsSL https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js -o apidoc.js
+python3 tools/generate.py
+git diff --stat -- pve-api.json
+python3 -m unittest discover -s tests -v
+```
+
+The generator parses the embedded JSON without executing JavaScript. The upstream schema changes over time. Review generated routes, especially changes to HTTP methods and authentication, before release.
+
+## License
+
+GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). Generated endpoint descriptions and metadata are derived from Proxmox VE, copyright Proxmox Server Solutions GmbH and contributors. See the [upstream copyright notice](https://github.com/proxmox/pve-manager/blob/master/debian/copyright). This is an independent client with no affiliation with Proxmox Server Solutions GmbH.
