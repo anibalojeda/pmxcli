@@ -141,4 +141,4 @@ The generator parses the embedded JSON without executing JavaScript. The upstrea
 GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). Generated endpoint descriptions and metadata are derived from Proxmox VE, copyright Proxmox Server Solutions GmbH and contributors. See the [upstream copyright notice](https://github.com/proxmox/pve-manager/blob/master/debian/copyright). This is an independent client with no affiliation with Proxmox Server Solutions GmbH.
 
 ## Disclaimer
-Disclaimer: ProxmoxCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
+ProxmoxCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
