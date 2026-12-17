@@ -160,11 +160,3 @@ brew install anibalojeda/tap/proxmoxcli
 ```sh
 brew upgrade proxmoxcli
 ```
-
-### Verification
-
-- ✅ Public Homebrew tap published
-- ✅ Installation from GitHub tested successfully
-- ✅ Version 0.1.0 verified
-- ✅ Offline command tests passed
-- ✅ Existing manual installation preserved during testing
