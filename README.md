@@ -108,13 +108,15 @@ These examples contact the configured host. Replace the sample node, ID and name
 | `pmxcli resources --json` | Raw cluster resource records |
 | `pmxcli vm-list --node lab` | QEMU guests on one node |
 | `pmxcli ct-list --node lab` | LXC containers on one node |
+| `pmxcli vm-ip demo-linux` | Show IPv4 and IPv6 addresses by network interface |
+| `pmxcli vm-ip 101 --json` | Return VM metadata and addresses as JSON |
 | `pmxcli vm-status demo-linux` | Status by exact case-insensitive name |
 | `pmxcli vm-status 101` | Discover the node and request VM status |
 | `pmxcli vm-config --node lab --vmid 101` | VM settings and disk assignments |
 | `pmxcli get-pools` | Visible resource pools |
 | `pmxcli get-access-permissions --path /` | Effective permissions at the root |
 
-Only `vm-status` supports the positional name or ID shortcut, including `vm-status vmid demo-linux`. Duplicate names require an ID. For a direct lookup, specify both `--node lab --vmid 101`. Storage names can share one backing pool. Do not sum capacity across aliases.
+Both `vm-status` and `vm-ip` accept an exact case-insensitive name or numeric ID. For `vm-status`, the older `vm-status vmid demo-linux` syntax also works. Duplicate names require an ID. For a direct `vm-status` lookup, specify both `--node lab --vmid 101`. Storage names can share one backing pool. Do not sum capacity across aliases.
 
 ## Prepare a VM without creating it
 
@@ -219,3 +221,7 @@ source <(pmxcli completion bash)
 mkdir -p ~/.config/fish/completions
 pmxcli completion fish > ~/.config/fish/completions/pmxcli.fish
 ```
+
+### VM addresses
+
+Run `pmxcli vm-ip demo-linux` or `pmxcli vm-ip 101`. Use `--node lab` to narrow a name lookup or `--preview` to inspect the two read-only requests offline. The VM must be running with the QEMU Guest Agent enabled and accessible to your token. Results exclude loopback and unspecified addresses. Multiple interfaces, including virtual interfaces and link-local addresses, can appear. An empty JSON address list means the agent returned no usable addresses.

@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import ipaddress
 import http.client
 import json
 import os
@@ -12,7 +13,7 @@ import stat
 import sys
 import tempfile
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 CONFIG = Path.home() / ".proxmox/config"
 
 
@@ -233,12 +234,15 @@ pmxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
 Examples for offline use
   pmxcli help snapshot
   pmxcli vm-status -help
+  pmxcli vm-ip demo-linux --preview
   pmxcli vm-start --node pve --vmid 100 --preview
 
 API names follow method and path, with short vm-* and ct-* commands.
 GET runs immediately unless previewed. * does not accept API tokens.
 Public schema from https://pve.proxmox.com/pve-docs/api-viewer/
 """)
+    if search.lower() in "vm-ip guest network interfaces ipv4 ipv6":
+        print("vm-ip NAME_OR_ID    Show guest IPv4 and IPv6 addresses by interface")
     for name,(method,path,desc,token,_) in CAT.items():
         if search.lower() in (name+" "+path+" "+desc).lower():
             print(f"{name:58} {method:6} {path}" + ("" if token else " *"))
@@ -266,6 +270,12 @@ def parser_for(name):
     p.add_argument("--json",action="store_true",help="Print JSON")
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--preview",action="store_true",help="Show request without network access")
+    if name == "vm-ip":
+        p.description = "Show non-loopback IP addresses reported by the QEMU Guest Agent."
+        p.usage = "%(prog)s NAME_OR_ID [--node NODE] [--json] [--preview]"
+        p.add_argument("target", metavar="NAME_OR_ID", help="Exact VM name or numeric ID")
+        p.add_argument("--node", help="Limit lookup to this node")
+        return p
     if name=="vm-status":
         p.usage="%(prog)s [vmid] NAME_OR_ID [options]"
         p.description+="\nEnter an exact VM name or ID to discover its node. Example: pmxcli vm-status 101"
@@ -349,7 +359,7 @@ def completion(shell):
     """Generate static suggestions so Tab never runs the CLI or reads credentials."""
     from shlex import quote
 
-    commands = sorted(set(CAT) | {"resources", "cluster"})
+    commands = sorted(set(CAT) | {"resources", "cluster", "vm-ip"})
     names = commands + ["config-init", "config-check", "version", "help", "commands", "completion"]
     top = list(HELP) + ["--version", "-version", "-V", "-v", "--json"]
     options = {"completion": ["zsh", "bash", "fish"]}
@@ -443,6 +453,59 @@ complete -c pmxcli -f -a '(__pmxcli_choices)'""")
         raise ValueError("Choose zsh, bash or fish.")
 
 
+def resolve_vm(settings, value, node=None):
+    guests = fetch(settings, "cluster/resources")
+    matches = [g for g in guests if g["type"] == "qemu"
+               and (node is None or g["node"] == node)
+               and (str(g["vmid"]) == value if value.isdecimal() else
+                    (g.get("name") or "").casefold() == value.casefold())]
+    if not matches:
+        raise ValueError("No matching VM visible. Check pmxcli resources.")
+    if len(matches) > 1:
+        ids = ", ".join(str(g["vmid"]) for g in matches)
+        raise ValueError("Multiple matches. Use a VM ID: " + ids)
+    return matches[0]
+
+
+def vm_ip(args):
+    if not args.target.strip():
+        raise ValueError("Specify a VM name or ID.")
+    path = "nodes/{node}/qemu/{vmid}/agent/network-get-interfaces"
+    if args.preview:
+        print("PREVIEW ONLY, no request sent: GET /cluster/resources to resolve",
+              args.target, "then GET /" + path)
+        return
+    settings = config(CONFIG)
+    guest = resolve_vm(settings, args.target, args.node)
+    if guest.get("status") == "stopped":
+        raise ValueError("VM is stopped. The guest agent requires a running VM.")
+    endpoint = path.format(node=quote(guest["node"], safe=""), vmid=int(guest["vmid"]))
+    try:
+        data = fetch(settings, endpoint)
+    except ValueError as exc:
+        raise ValueError(f"{exc} Check QEMU Guest Agent availability and access.") from exc
+    interfaces = data.get("result") if isinstance(data, dict) else data
+    if not isinstance(interfaces, list):
+        raise ValueError("Unexpected network response from the QEMU Guest Agent.")
+    addresses = []
+    for interface in interfaces:
+        for item in interface.get("ip-addresses") or []:
+            ip = ipaddress.ip_address(item["ip-address"])
+            if ip.is_loopback or ip.is_unspecified:
+                continue
+            addresses.append(dict(interface=interface["name"], family=f"IPv{ip.version}",
+                                  address=str(ip)))
+    info = dict(name=guest.get("name"), vmid=guest["vmid"], node=guest["node"],
+                addresses=addresses)
+    if args.json:
+        return print(json.dumps(info, indent=2))
+    if not addresses:
+        raise ValueError("The QEMU Guest Agent reported no usable IP addresses.")
+    print(f"{guest.get('name') or args.target} (VM {guest['vmid']} on {guest['node']})")
+    table(["Interface", "Family", "Address"],
+          [(a["interface"], a["family"], a["address"]) for a in addresses])
+
+
 def main(argv):
     if argv and argv[0] == "completion":
         if argv[1:] in (["--help"], ["-h"], ["-help"]):
@@ -463,6 +526,8 @@ def main(argv):
         return index(" ".join(argv[1:]))
     if argv[0]=="--json" and len(argv)>1:argv=argv[1:]+["--json"]
     name=argv[0]
+    if name == "vm-ip":
+        return vm_ip(parser_for(name).parse_args(argv[1:]))
     if name not in CAT and name not in ("cluster","resources"):
         raise ValueError("Unknown command. Use pmxcli -help")
     args=parser_for(name).parse_args(argv[1:])
@@ -489,17 +554,9 @@ def main(argv):
             print("PREVIEW ONLY, no request sent: GET /cluster/resources to resolve",value,
                   "then GET /nodes/{node}/qemu/{vmid}/status/current")
             return
-        guests=fetch(config(CONFIG),"cluster/resources")
-        matches=[g for g in guests if g["type"]=="qemu"
-                 and (not args.field_node or g["node"]==args.field_node[0])
-                 and (str(g["vmid"])==value if value.isdecimal() else
-                      (g.get("name") or "").casefold()==value.casefold())]
-        if not matches:
-            raise ValueError("No matching VM visible. Check pmxcli resources.")
-        if len(matches)>1:
-            raise ValueError("Multiple matches. Use a VM ID: "+", ".join(str(g["vmid"]) for g in matches))
-        args.field_node=[matches[0]["node"]]
-        args.field_vmid=[str(matches[0]["vmid"])]
+        guest = resolve_vm(config(CONFIG), value, args.field_node[0] if args.field_node else None)
+        args.field_node = [guest["node"]]
+        args.field_vmid = [str(guest["vmid"])]
     endpoint,fields=parameters(args,path,schema)
     if args.preview or (method!="GET" and not args.execute):
         print("PREVIEW ONLY, no request sent:",method,"/"+endpoint)
