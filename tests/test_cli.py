@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "proxmoxcli"))
+cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "pmxcli"))
 main = cli["main"]
 
 
@@ -22,7 +22,7 @@ class OfflineTests(unittest.TestCase):
         capture = contextlib.redirect_stdout(self.output)
         capture.__enter__()
         self.addCleanup(capture.__exit__, None, None, None)
-        block = patch.dict(main.__globals__, CONFIG=Path("/nonexistent/proxmoxcli-test"))
+        block = patch.dict(main.__globals__, CONFIG=Path("/nonexistent/pmxcli-test"))
         block.start()
         self.addCleanup(block.stop)
 
@@ -30,7 +30,7 @@ class OfflineTests(unittest.TestCase):
         for option in ("--version", "-version", "-v", "-V", "version"):
             main([option])
         self.assertEqual(self.output.getvalue().splitlines(),
-                         ["proxmoxcli " + cli["__version__"]] * 5)
+                         ["pmxcli " + cli["__version__"]] * 5)
 
     def test_catalog(self):
         routes = set()

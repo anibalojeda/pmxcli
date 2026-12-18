@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, windows-preview]
     paths:
-      - proxmoxcli
+      - pmxcli
       - pve-api.json
       - .github/workflows/binaries.yml
 
@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      APP: proxmoxcli-${{ matrix.target }}
+      APP: pmxcli-${{ matrix.target }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,12 +40,12 @@ jobs:
           test "$(uname -m)" = "${{ matrix.cpu }}"
           python -m unittest discover -s tests -v
           python -m pip install pyinstaller==6.22.3
-          python -m PyInstaller --onefile --name "$APP" --add-data 'pve-api.json:.' proxmoxcli
+          python -m PyInstaller --onefile --name "$APP" --add-data 'pve-api.json:.' pmxcli
       - name: Check standalone binary offline
         shell: bash
         run: |
           set -euo pipefail
-          expected=$(python proxmoxcli --version)
+          expected=$(python pmxcli --version)
           binary="$PWD/dist/$APP"
           cd "$(mktemp -d)"
           export HOME="$PWD"
@@ -56,10 +56,10 @@ jobs:
           "$binary" resources --preview | grep -F 'GET /cluster/resources'
           "$binary" vm-stop --node lab --vmid 901 --preview | grep -F 'PREVIEW ONLY'
           shasum -a 256 "$binary"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: proxmoxcli-${{ matrix.target }}
-          path: dist/proxmoxcli-${{ matrix.target }}
+          name: pmxcli-${{ matrix.target }}
+          path: dist/pmxcli-${{ matrix.target }}
           if-no-files-found: error
 
   windows:
@@ -80,9 +80,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install pyinstaller==6.22.3 pywin32
           python -m unittest discover -s tests -v
-          python -m PyInstaller --onefile --name proxmoxcli-windows-amd64 --add-data 'pve-api.json:.' proxmoxcli
-          $exe = (Resolve-Path .\dist\proxmoxcli-windows-amd64.exe).Path
-          $expected = python proxmoxcli --version
+          python -m PyInstaller --onefile --name pmxcli-windows-amd64 --add-data 'pve-api.json:.' pmxcli
+          $exe = (Resolve-Path .\dist\pmxcli-windows-amd64.exe).Path
+          $expected = python pmxcli --version
           $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'private-test'
           $dir = Join-Path $env:USERPROFILE '.proxmox'
           New-Item -Type Directory -Path $dir -Force | Out-Null
@@ -106,12 +106,12 @@ jobs:
           if ($LASTEXITCODE -ne 1 -or $result -notmatch 'Restrict the credential file') { throw $result }
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           Write-Output $hash
-          "$hash  proxmoxcli.exe" | Set-Content (Join-Path (Split-Path $exe) 'SHA256SUMS.txt') -Encoding ascii
+          "$hash  pmxcli-windows-amd64.exe" | Set-Content (Join-Path (Split-Path $exe) 'SHA256SUMS.txt') -Encoding ascii
           exit 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: proxmoxcli-windows-amd64
+          name: pmxcli-windows-amd64
           path: |
-            dist/proxmoxcli-windows-amd64.exe
+            dist/pmxcli-windows-amd64.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error

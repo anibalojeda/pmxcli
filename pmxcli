@@ -11,7 +11,7 @@ import ssl
 import stat
 import sys
 
-__version__ = "1.1.1-preview.1"
+__version__ = "1.2.0"
 CONFIG = Path.home() / ".proxmox/config"
 
 
@@ -198,10 +198,10 @@ FIELDS = re.compile(r"{([^}]+)}")
 
 
 def index(search=""):
-    print(f"""proxmoxcli {__version__}
+    print(f"""pmxcli {__version__}
   -v, -V, -version, --version, version    Show the local CLI version offline
 
-proxmoxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
+pmxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
   config-init     Create a private configuration template without overwriting
   config-check    Check local credentials file format and permissions offline
   resources    Guest and storage summary
@@ -215,9 +215,9 @@ proxmoxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
   --param KEY=VALUE     Indexed fields such as net0
 
 Examples for offline use
-  proxmoxcli help snapshot
-  proxmoxcli vm-status -help
-  proxmoxcli vm-start --node pve --vmid 100 --preview
+  pmxcli help snapshot
+  pmxcli vm-status -help
+  pmxcli vm-start --node pve --vmid 100 --preview
 
 API names follow method and path, with short vm-* and ct-* commands.
 GET runs immediately unless previewed. * does not accept API tokens.
@@ -243,7 +243,7 @@ def parser_for(name):
             desc += "Preview only unless --execute is supplied. Check the target before executing.\n"
         if path.endswith("/upload"):
             desc += "Use --filename with a local file path for multipart upload.\n"
-    p=argparse.ArgumentParser(prog="proxmoxcli "+name,description=desc,add_help=False,
+    p=argparse.ArgumentParser(prog="pmxcli "+name,description=desc,add_help=False,
         allow_abbrev=False,formatter_class=argparse.RawTextHelpFormatter,
         usage="%(prog)s [options]")
     p.add_argument(*HELP,action="help",help="Show command help")
@@ -252,7 +252,7 @@ def parser_for(name):
     mode.add_argument("--preview",action="store_true",help="Show request without network access")
     if name=="vm-status":
         p.usage="%(prog)s [vmid] NAME_OR_ID [options]"
-        p.description+="\nEnter an exact VM name or ID to discover its node. Example: proxmoxcli vm-status 101"
+        p.description+="\nEnter an exact VM name or ID to discover its node. Example: pmxcli vm-status 101"
         p.add_argument("target",nargs="*",metavar="NAME_OR_ID",help="VM name or ID, optionally preceded by vmid. Replaces both required fields.")
     if summary:return p
     if method!="GET":
@@ -331,7 +331,7 @@ def upload(fields,headers,stack):
 
 def main(argv):
     if len(argv) == 1 and argv[0] in ("--version", "-version", "-V", "-v", "version"):
-        print(f"proxmoxcli {__version__}")
+        print(f"pmxcli {__version__}")
         return
     if argv == ["config-init"]:
         return init_config(CONFIG)
@@ -344,7 +344,7 @@ def main(argv):
     if argv[0]=="--json" and len(argv)>1:argv=argv[1:]+["--json"]
     name=argv[0]
     if name not in CAT and name not in ("cluster","resources"):
-        raise ValueError("Unknown command. Use proxmoxcli -help")
+        raise ValueError("Unknown command. Use pmxcli -help")
     args=parser_for(name).parse_args(argv[1:])
     if name not in CAT:
         if args.preview:return print("Preview only: GET /cluster/resources"+(" and GET /cluster/status" if name=="cluster" else ""))
@@ -375,7 +375,7 @@ def main(argv):
                  and (str(g["vmid"])==value if value.isdecimal() else
                       (g.get("name") or "").casefold()==value.casefold())]
         if not matches:
-            raise ValueError("No matching VM visible. Check proxmoxcli resources.")
+            raise ValueError("No matching VM visible. Check pmxcli resources.")
         if len(matches)>1:
             raise ValueError("Multiple matches. Use a VM ID: "+", ".join(str(g["vmid"]) for g in matches))
         args.field_node=[matches[0]["node"]]
@@ -414,4 +414,4 @@ if __name__=="__main__":
     try:
         main(sys.argv[1:])
     except (OSError,ValueError,http.client.HTTPException,KeyError,TypeError) as exc:
-        sys.exit(f"proxmoxcli: {exc}")
+        sys.exit(f"pmxcli: {exc}")

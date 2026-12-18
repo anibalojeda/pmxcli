@@ -1,32 +1,33 @@
-<img width="1905" height="411" alt="proxmox_logo" src="https://github.com/user-attachments/assets/66bc9351-3816-4ad3-825f-c4fe324b047c" />
+# PMXCLI
 
+I built PMXCLI to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
 
-# proxmoxcli
-
-I built ProxmoxCLI to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
-
-I designed ProxmoxCLI to feel familiar to anyone who uses the AWS CLI. Once you configure an API token, you can start a VM or take a snapshot from your own terminal without opening the Proxmox web interface or logging in over SSH.
+I designed PMXCLI to feel familiar to anyone who uses the AWS CLI. Once you configure an API token, you can start a VM or take a snapshot from your own terminal without opening the Proxmox web interface or logging in over SSH.
 
 The Python client includes searchable help for 716 API operations. I can preview a change offline and check the request before sending it. Commands that make changes require an explicit --execute flag.
 
+## Upgrading from an earlier release
+
+The executable is now `pmxcli`. Update your scripts and aliases. Your existing `~/.proxmox/config` still works. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
+
 ## Standalone downloads
 
-**Windows x64 preview:** [PowerShell installation and configuration guide](WINDOWS.md). The GitHub Actions preview bundles Python and pywin32 in one executable. To run the Windows source directly, install pywin32 first.
+**Windows x64 preview:** [PowerShell installation and configuration guide](WINDOWS.md). The Windows preview bundles Python and pywin32 in one executable. To run the Windows source directly, install pywin32 first.
 
-Starting with v1.1.0, choose a [release binary](https://github.com/anibalojeda/proxmoxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration stays in `~/.proxmox/config`.
+Starting with v1.2.0, choose a [release binary](https://github.com/anibalojeda/pmxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration stays in `~/.proxmox/config`.
 
 | System | Download |
 | --- | --- |
-| macOS, Apple Silicon | `proxmoxcli-darwin-arm64` |
-| macOS, Intel | `proxmoxcli-darwin-amd64` |
-| Linux, x86-64 | `proxmoxcli-linux-amd64` |
-| Linux, ARM64 | `proxmoxcli-linux-arm64` |
-| Windows, x64 (preview only) | [Windows build and setup](WINDOWS.md) |
+| macOS, Apple Silicon | `pmxcli-darwin-arm64` |
+| macOS, Intel | `pmxcli-darwin-amd64` |
+| Linux, x86-64 | `pmxcli-linux-amd64` |
+| Linux, ARM64 | `pmxcli-linux-arm64` |
+| Windows, x64 (preview) | `pmxcli-windows-amd64.exe` · [Setup](WINDOWS.md) |
 
 On macOS and Linux, download the matching file and `SHA256SUMS` into the same directory. For example, on Apple Silicon:
 
 ```sh
-binary=proxmoxcli-darwin-arm64
+binary=pmxcli-darwin-arm64
 grep "  $binary$" SHA256SUMS | shasum -a 256 -c - &&
   chmod +x "$binary" && "./$binary" --version
 ```
@@ -39,29 +40,29 @@ Use Python 3.9 or newer. From the repository root, run:
 
 ```sh
 /usr/bin/python3 --version
-chmod +x proxmoxcli
+chmod +x pmxcli
 mkdir -p "$HOME/.local/bin"
-ln -s "$PWD/proxmoxcli" "$HOME/.local/bin/proxmoxcli"
+ln -s "$PWD/pmxcli" "$HOME/.local/bin/pmxcli"
 export PATH="$HOME/.local/bin:$PATH"
-proxmoxcli vm-status -help
+pmxcli vm-status -help
 ```
 
-Keep the executable beside `pve-api.json`. The link points into this checkout, so moving it will break the link. Add the PATH line to your shell profile if needed. If Python is installed elsewhere, use `python3 ./proxmoxcli -help` from this directory.
+Keep the executable beside `pve-api.json`. The link points into this checkout, so moving it will break the link. Add the PATH line to your shell profile if needed. If Python is installed elsewhere, use `python3 ./pmxcli -help` from this directory.
 
 ## Check the version
 
-Run `proxmoxcli --version` to print the local client version without connecting to a server. Aliases include `version`, `-version`, `-v` and `-V`. To query the connected Proxmox VE server version, use `proxmoxcli get-version`.
+Run `pmxcli --version` to print the local client version without connecting to a server. Aliases include `version`, `-version`, `-v` and `-V`. To query the connected Proxmox VE server version, use `pmxcli get-version`.
 
 ## Try it offline
 
 Help and previews need no credentials. Search by command name, path or description instead of scrolling through all 716 entries.
 
 ```sh
-proxmoxcli -help
-proxmoxcli help snapshot
-proxmoxcli help vm-
-proxmoxcli vm-create --help
-proxmoxcli vm-status 101 --preview
+pmxcli -help
+pmxcli help snapshot
+pmxcli help vm-
+pmxcli vm-create --help
+pmxcli vm-status 101 --preview
 ```
 
 ## Connect to Proxmox
@@ -100,23 +101,23 @@ These examples contact the configured host. Replace the sample node, ID and name
 
 | Command | Result |
 | --- | --- |
-| `proxmoxcli cluster` | Node health, uptime, CPU, memory and quorum when available |
-| `proxmoxcli resources` | VMs, containers, states and storage usage by storage name |
-| `proxmoxcli resources --json` | Raw cluster resource records |
-| `proxmoxcli vm-list --node lab` | QEMU guests on one node |
-| `proxmoxcli ct-list --node lab` | LXC containers on one node |
-| `proxmoxcli vm-status demo-linux` | Status by exact case-insensitive name |
-| `proxmoxcli vm-status 101` | Discover the node and request VM status |
-| `proxmoxcli vm-config --node lab --vmid 101` | VM settings and disk assignments |
-| `proxmoxcli get-pools` | Visible resource pools |
-| `proxmoxcli get-access-permissions --path /` | Effective permissions at the root |
+| `pmxcli cluster` | Node health, uptime, CPU, memory and quorum when available |
+| `pmxcli resources` | VMs, containers, states and storage usage by storage name |
+| `pmxcli resources --json` | Raw cluster resource records |
+| `pmxcli vm-list --node lab` | QEMU guests on one node |
+| `pmxcli ct-list --node lab` | LXC containers on one node |
+| `pmxcli vm-status demo-linux` | Status by exact case-insensitive name |
+| `pmxcli vm-status 101` | Discover the node and request VM status |
+| `pmxcli vm-config --node lab --vmid 101` | VM settings and disk assignments |
+| `pmxcli get-pools` | Visible resource pools |
+| `pmxcli get-access-permissions --path /` | Effective permissions at the root |
 
 Only `vm-status` supports the positional name or ID shortcut, including `vm-status vmid demo-linux`. Duplicate names require an ID. For a direct lookup, specify both `--node lab --vmid 101`. Storage names can share one backing pool. Do not sum capacity across aliases.
 
 ## Prepare a VM without creating it
 
 ```sh
-proxmoxcli vm-create \
+pmxcli vm-create \
   --node lab --vmid 901 --name demo-linux \
   --pool lab-pool --cores 1 --memory 1024 --ostype l26 \
   --scsihw virtio-scsi-single \
@@ -131,7 +132,7 @@ This describes an empty Linux VM with 1 GiB RAM, a 32 GiB disk and one network i
 
 ## Use the API catalog
 
-Most names combine the HTTP method and path, with path fields written as `by-FIELD`. For example, `get-nodes-by-node-status --node lab` reads node status. Common VM and container actions use shorter names. Run `proxmoxcli COMMAND -help` for the exact route, required fields and descriptions.
+Most names combine the HTTP method and path, with path fields written as `by-FIELD`. For example, `get-nodes-by-node-status --node lab` reads node status. Common VM and container actions use shorter names. Run `pmxcli COMMAND -help` for the exact route, required fields and descriptions.
 
 - API commands print JSON by default. Use `--param net0=VALUE` for indexed fields such as net[n].
 - Pass a JSON object through `--params-file FILE` or `--params-file -` for stdin. Prefer stdin or a private file for secrets. Use arrays for repeated values. Protect output that may include credentials.
@@ -147,7 +148,7 @@ Most names combine the HTTP method and path, with path fields written as `by-FIE
 | HTTP 400 | Required fields, parameter format and API support on the installed release |
 | Empty inventory | VM.Audit coverage and permission propagation |
 | Fingerprint mismatch | Verify the server identity independently before updating the pin |
-| Unknown command | Search with `proxmoxcli help WORD` and check the installed catalog |
+| Unknown command | Search with `pmxcli help WORD` and check the installed catalog |
 
 ## Development and provenance
 
@@ -169,18 +170,18 @@ The generator parses the embedded JSON without executing JavaScript. The upstrea
 GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). Generated endpoint descriptions and metadata are derived from Proxmox VE, copyright Proxmox Server Solutions GmbH and contributors. See the [upstream copyright notice](https://github.com/proxmox/pve-manager/blob/master/debian/copyright). This is an independent client with no affiliation with Proxmox Server Solutions GmbH.
 
 ## Disclaimer
-ProxmoxCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
+PMXCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
 
 ## Homebrew
 
 ### Installation
 
 ```sh
-brew install anibalojeda/tap/proxmoxcli
+brew install anibalojeda/tap/pmxcli
 ```
 
 ### Update
 
 ```sh
-brew upgrade proxmoxcli
+brew upgrade pmxcli
 ```
