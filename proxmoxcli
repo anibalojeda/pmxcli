@@ -58,22 +58,22 @@ def init_config(path):
     if os.name == "nt":
         import win32security as security
         import win32api
-        import subprocess
         import pywintypes
         try:
             token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
             user = security.GetTokenInformation(token, security.TokenUser)[0]
-            sid = security.ConvertSidToStringSid(user)
-            # Secure an empty file before writing any content.
-            icacls = Path(win32api.GetSystemDirectory()) / "icacls.exe"
+            # Only secure an empty, newly created file. Replace inherited entries
+            # with one explicit full-control grant for the current user.
+            acl = security.ACL()
+            acl.AddAccessAllowedAce(security.ACL_REVISION, 0x1F01FF, user)
             with path.open("xb"):
                 pass
-            # Elevated Windows accounts can create files owned by Administrators.
-            subprocess.run([str(icacls), str(path), "/setowner", f"*{sid}"],
-                           check=True, stdout=subprocess.DEVNULL)
-            subprocess.run([str(icacls), str(path), "/inheritance:r", "/grant:r",
-                            f"*{sid}:F"], check=True, stdout=subprocess.DEVNULL)
-        except (pywintypes.error, subprocess.CalledProcessError) as exc:
+            security.SetNamedSecurityInfo(
+                str(path), security.SE_FILE_OBJECT,
+                security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION |
+                security.PROTECTED_DACL_SECURITY_INFORMATION,
+                user, None, acl, None)
+        except pywintypes.error as exc:
             raise ValueError("Windows could not secure the empty file. Do not add credentials.") from exc
     else:
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
