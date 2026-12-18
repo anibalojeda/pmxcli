@@ -2,7 +2,7 @@ name: Standalone binaries
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, windows-preview]
     paths:
       - proxmoxcli
       - pve-api.json
@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/windows-preview'
     strategy:
       fail-fast: false
       matrix:
@@ -59,4 +60,54 @@ jobs:
         with:
           name: proxmoxcli-${{ matrix.target }}
           path: dist/proxmoxcli-${{ matrix.target }}
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Build and verify Windows executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install pyinstaller==6.22.3 pywin32
+          python -m unittest discover -s tests -v
+          python -m PyInstaller --onefile --name proxmoxcli-windows-amd64 --add-data 'pve-api.json:.' proxmoxcli
+          $exe = (Resolve-Path .\dist\proxmoxcli-windows-amd64.exe).Path
+          $expected = python proxmoxcli --version
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'private-test'
+          $dir = Join-Path $env:USERPROFILE '.proxmox'
+          New-Item -Type Directory -Path $dir -Force | Out-Null
+          Set-Location $env:USERPROFILE
+          if ((& $exe --version) -ne $expected) { throw 'Wrong version' }
+          if (-not ((& $exe -help) -match 'vm-status')) { throw 'Missing catalog' }
+          if (-not ((& $exe resources --preview) -match 'GET /cluster/resources')) { throw 'Expected preview' }
+          if (-not ((& $exe vm-stop --node lab --vmid 901 --preview) -match 'PREVIEW ONLY')) { throw 'Expected preview' }
+          $config = Join-Path $dir 'config'
+          & $exe config-init
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          if (-not (Test-Path $config)) { throw "Config missing" }
+          Set-Content $config 'cluster=lab.example.org','key=demo@pve!test=placeholder' -Encoding utf8
+          if (-not ((& $exe config-check) -match 'Configuration OK')) { throw 'Private configuration failed' }
+          Add-Content $config 'port=0' -Encoding utf8
+          $PSNativeCommandUseErrorActionPreference = $false
+          $result = & $exe config-check 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 1 -or $result -notmatch 'Invalid port') { throw $result }
+          icacls $config /grant '*S-1-1-0:R'
+          $result = & $exe config-check 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 1 -or $result -notmatch 'Restrict the credential file') { throw $result }
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxmoxcli-windows-amd64
+          path: dist/proxmoxcli-windows-amd64.exe
           if-no-files-found: error

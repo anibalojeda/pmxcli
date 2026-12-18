@@ -11,6 +11,8 @@ The Python client includes searchable help for 716 API operations. I can preview
 
 ## Standalone downloads
 
+**Windows x64 preview:** [PowerShell installation and configuration guide](WINDOWS.md). The local ZIP includes proxmoxcli.exe and a required runtime folder with Python and pywin32. To run the Windows source directly, install pywin32 first.
+
 Starting with v1.1.0, choose a [release binary](https://github.com/anibalojeda/proxmoxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration stays in `~/.proxmox/config`.
 
 | System | Download |
@@ -19,8 +21,9 @@ Starting with v1.1.0, choose a [release binary](https://github.com/anibalojeda/p
 | macOS, Intel | `proxmoxcli-darwin-amd64` |
 | Linux, x86-64 | `proxmoxcli-linux-amd64` |
 | Linux, ARM64 | `proxmoxcli-linux-arm64` |
+| Windows, x64 (local preview only) | `ProxmoxCLI-Windows-x64-preview.zip` |
 
-Download the matching file and `SHA256SUMS` into the same directory. For example, on Apple Silicon:
+On macOS and Linux, download the matching file and `SHA256SUMS` into the same directory. For example, on Apple Silicon:
 
 ```sh
 binary=proxmoxcli-darwin-arm64

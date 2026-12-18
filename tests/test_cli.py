@@ -1,4 +1,6 @@
 """Offline checks. No real configuration or network access."""
+import os
+import subprocess
 import contextlib
 import io
 from pathlib import Path
@@ -68,12 +70,37 @@ class OfflineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Multiple matches"):
                 main(["vm-status", "demo"])
 
+    def test_template_is_private_and_never_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / ".proxmox" / "config"
+            cli["init_config"](target)
+            with target.open() as f:
+                cli["check_private_file"](f)
+            target.write_text("existing file")
+            with self.assertRaises(ValueError):
+                cli["init_config"](target)
+            self.assertEqual(target.read_text(), "existing file")
+
     def test_config_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "config"
             p.write_text("cluster=lab.example.org\nkey=demo@pve!test=placeholder\n")
-            p.chmod(0o600)
+            if os.name == "nt":
+                import win32security as security
+                import win32api
+                token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
+                sid = security.ConvertSidToStringSid(security.GetTokenInformation(token, security.TokenUser)[0])
+                subprocess.run(["icacls", str(p), "/inheritance:r", "/grant:r", f"*{sid}:F"], check=True)
+            else:
+                p.chmod(0o600)
             self.assertEqual(cli["config"](p)[1], 8006)
-            p.chmod(0o644)
+            with patch.dict(main.__globals__, CONFIG=p):
+                main(["config-check"])
+                self.assertIn("Configuration OK", self.output.getvalue())
+                self.assertNotIn("placeholder", self.output.getvalue())
+            if os.name == "nt":
+                subprocess.run(["icacls", str(p), "/grant", "*S-1-1-0:R"], check=True)
+            else:
+                p.chmod(0o644)
             with self.assertRaises(ValueError):
                 cli["config"](p)

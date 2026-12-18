@@ -11,15 +11,83 @@ import ssl
 import stat
 import sys
 
-__version__ = "1.1.0"
+__version__ = "1.1.1-preview.1"
 CONFIG = Path.home() / ".proxmox/config"
 
 
+def check_private_file(stream):
+    st = os.fstat(stream.fileno())
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError("Credentials require a regular file.")
+    if os.name != "nt":
+        if st.st_uid != os.getuid() or st.st_mode & 0o077:
+            raise ValueError("Use an owner-only credential file (chmod 600).")
+        return
+
+    import msvcrt
+    import win32api
+    import win32security as security
+    import pywintypes
+
+    try:
+        info = security.GetSecurityInfo(
+            msvcrt.get_osfhandle(stream.fileno()), security.SE_FILE_OBJECT,
+            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION)
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
+        user = security.GetTokenInformation(token, security.TokenUser)[0]
+        acl = info.GetSecurityDescriptorDacl()
+        if info.GetSecurityDescriptorOwner() != user or acl is None:
+            raise ValueError("Use a private file owned by your Windows account.")
+        allowed = (user, security.CreateWellKnownSid(security.WinLocalSystemSid),
+                   security.CreateWellKnownSid(security.WinBuiltinAdministratorsSid))
+        for index in range(acl.GetAceCount()):
+            ace = acl.GetAce(index)
+            if ace[0][0] == security.ACCESS_DENIED_ACE_TYPE:
+                continue
+            if ace[0][0] != security.ACCESS_ALLOWED_ACE_TYPE or ace[2] not in allowed:
+                raise ValueError("Restrict the credential file permissions. See WINDOWS.md.")
+    except pywintypes.error as exc:
+        raise ValueError("Unable to verify Windows credential file permissions.") from exc
+
+
+def init_config(path):
+    """Create a private template only. Never replace a user's credentials."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.exists() or path.is_symlink():
+        raise ValueError(f"Configuration already exists at {path}. No changes made.")
+    if os.name == "nt":
+        import win32security as security
+        import win32api
+        import subprocess
+        import pywintypes
+        try:
+            token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
+            user = security.GetTokenInformation(token, security.TokenUser)[0]
+            sid = security.ConvertSidToStringSid(user)
+            # Secure an empty file before writing any content.
+            icacls = Path(win32api.GetSystemDirectory()) / "icacls.exe"
+            with path.open("xb"):
+                pass
+            subprocess.run([str(icacls), str(path), "/inheritance:r", "/grant:r",
+                            f"*{sid}:F"], check=True, stdout=subprocess.DEVNULL)
+        except (pywintypes.error, subprocess.CalledProcessError) as exc:
+            raise ValueError("Windows could not secure the empty file. Do not add credentials.") from exc
+    else:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    with path.open("r+", encoding="utf-8") as stream:
+        check_private_file(stream)
+        if stream.read(1):
+            raise ValueError("Configuration is not empty. No changes made.")
+        stream.write("# Replace the examples and remove the leading # on cluster and key.\n"
+                     "#cluster=pve.example.org\nport=8006\n"
+                     "#key=reader@pve!inventory=REPLACE_WITH_TOKEN_SECRET\n"
+                     "#fingerprint=VERIFIED_SHA256_FINGERPRINT\n")
+    print(f"Created a private template at {path}")
+
+
 def config(path):
-    with path.open() as f:
-        st = os.fstat(f.fileno())
-        if st.st_uid != os.getuid() or st.st_mode & 0o077 or not stat.S_ISREG(st.st_mode):
-            raise ValueError("Use an owner-only config file (chmod 600 ~/.proxmox/config).")
+    with path.open(encoding="utf-8-sig") as f:
+        check_private_file(f)
         opts = {}
         for line in f:
             line = line.strip()
@@ -131,6 +199,8 @@ def index(search=""):
   -v, -V, -version, --version, version    Show the local CLI version offline
 
 proxmoxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
+  config-init     Create a private configuration template without overwriting
+  config-check    Check local credentials file format and permissions offline
   resources    Guest and storage summary
   cluster      Cluster and node summary
   help WORD    Filter commands by name, path or description
@@ -260,6 +330,12 @@ def main(argv):
     if len(argv) == 1 and argv[0] in ("--version", "-version", "-V", "-v", "version"):
         print(f"proxmoxcli {__version__}")
         return
+    if argv == ["config-init"]:
+        return init_config(CONFIG)
+    if argv == ["config-check"]:
+        host, port, _, _ = config(CONFIG)
+        print(f"Configuration OK: {CONFIG} ({host}:{port}). No connection attempted.")
+        return
     if not argv or argv[0] in HELP+("help","commands"):
         return index(" ".join(argv[1:]))
     if argv[0]=="--json" and len(argv)>1:argv=argv[1:]+["--json"]
@@ -311,8 +387,9 @@ def main(argv):
     if not token and name!="post-access-ticket":
         if not args.session_file:raise ValueError("API tokens unsupported for this operation. See command help.")
         f=Path(args.session_file)
-        if f.stat().st_mode & 0o077 or f.stat().st_uid!=os.getuid():raise ValueError("Use a private session file (600)")
-        session=json.loads(f.read_text())
+        with f.open(encoding="utf-8-sig") as stream:
+            check_private_file(stream)
+            session=json.load(stream)
         headers={"Cookie":"PVEAuthCookie="+session["ticket"],"CSRFPreventionToken":session["csrf"]}
     output=getattr(args,"save_as",None)
     if path.endswith("/download") and (not output or Path(output).exists()):
