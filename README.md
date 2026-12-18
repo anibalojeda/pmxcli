@@ -1,3 +1,5 @@
+<img width="2172" height="724" alt="PmxCLI wordmark and green emblem" src="https://github.com/user-attachments/assets/75984218-f36c-4bd2-9c1e-f17337f898e3" />
+
 # pmxcli
 
 I built pmxcli to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
