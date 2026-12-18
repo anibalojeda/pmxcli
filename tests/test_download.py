@@ -20,6 +20,7 @@ class DownloadTests(unittest.TestCase):
         sock = Mock()
         sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 " + wire)
         response = http.client.HTTPResponse(sock)
+        self.addCleanup(response.close)
         response.begin()
         with patch("http.client.HTTPSConnection") as conn:
             conn.return_value.getresponse.return_value = response
