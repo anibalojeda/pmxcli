@@ -9,6 +9,27 @@ I designed ProxmoxCLI to feel familiar to anyone who uses the AWS CLI. Once you 
 
 The Python client includes searchable help for 716 API operations. I can preview a change offline and check the request before sending it. Commands that make changes require an explicit --execute flag.
 
+## Standalone downloads
+
+Starting with v1.1.0, choose a [release binary](https://github.com/anibalojeda/proxmoxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration stays in `~/.proxmox/config`.
+
+| System | Download |
+| --- | --- |
+| macOS, Apple Silicon | `proxmoxcli-darwin-arm64` |
+| macOS, Intel | `proxmoxcli-darwin-amd64` |
+| Linux, x86-64 | `proxmoxcli-linux-amd64` |
+| Linux, ARM64 | `proxmoxcli-linux-arm64` |
+
+Download the matching file and `SHA256SUMS` into the same directory. For example, on Apple Silicon:
+
+```sh
+binary=proxmoxcli-darwin-arm64
+grep "  $binary$" SHA256SUMS | shasum -a 256 -c - &&
+  chmod +x "$binary" && "./$binary" --version
+```
+
+On Linux, use the matching filename and `sha256sum -c -` if shasum is unavailable. Linux builds target glibc systems. The macOS downloads are not Apple-notarized. If Gatekeeper blocks a download, use the Homebrew or source installation below.
+
 ## Install on macOS or Linux
 
 Use Python 3.9 or newer. From the repository root, run:
