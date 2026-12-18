@@ -12,7 +12,7 @@ import stat
 import sys
 import tempfile
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 CONFIG = Path.home() / ".proxmox/config"
 
 
@@ -217,6 +217,7 @@ def index(search=""):
   -v, -V, -version, --version, version    Show the local CLI version offline
 
 pmxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
+  completion SHELL    Generate offline completions for zsh, bash or fish
   config-init     Create a private configuration template without overwriting
   config-check    Check local credentials file format and permissions offline
   resources    Guest and storage summary
@@ -344,7 +345,111 @@ def upload(fields,headers,stack):
     return chunks()
 
 
+def completion(shell):
+    """Generate static suggestions so Tab never runs the CLI or reads credentials."""
+    from shlex import quote
+
+    commands = sorted(set(CAT) | {"resources", "cluster"})
+    names = commands + ["config-init", "config-check", "version", "help", "commands", "completion"]
+    top = list(HELP) + ["--version", "-version", "-V", "-v", "--json"]
+    options = {"completion": ["zsh", "bash", "fish"]}
+    for name in commands:
+        options[name] = list(parser_for(name)._option_string_actions)
+
+    def words(items):
+        return " ".join(map(quote, items))
+
+    if shell == "zsh":
+        print("""#compdef pmxcli
+local -i pos=2
+local -a choices
+[[ ${words[2]} == --json ]] && (( pos++ ))
+if (( CURRENT == pos )) || {
+    (( CURRENT == pos + 1 )) && [[ ${words[pos]} == (help|commands|-h|-help|--help) ]]
+}; then
+    choices=(""", words(names), """)
+    if (( CURRENT == 2 )) && [[ $PREFIX == -* ]]; then
+        choices=(""", words(top), """)
+    fi
+else
+    case ${words[CURRENT-1]} in
+        --params-file|--session-file|--save-as|--filename) _files; return ;;
+    esac
+    case ${words[pos]} in""")
+        for name, flags in options.items():
+            print(f"        {quote(name)}) choices=({words(flags)}) ;;")
+        print("""        *) return 1 ;;
+    esac
+fi
+compadd -a choices""")
+    elif shell == "bash":
+        print("""_pmxcli() {
+    local pos=1 cur="${COMP_WORDS[COMP_CWORD]}" choices
+    [[ ${COMP_WORDS[1]} == --json ]] && pos=2
+    local cmd="${COMP_WORDS[pos]}"
+    if (( COMP_CWORD == pos )) || {
+        (( COMP_CWORD == pos + 1 )) && [[ $cmd == help || $cmd == commands || $cmd == -h || $cmd == -help || $cmd == --help ]]
+    }; then
+        choices=""" + quote(words(names)) + """
+        if (( COMP_CWORD == 1 )) && [[ $cur == -* ]]; then
+            choices=""" + quote(words(top)) + """
+        fi
+    else
+        case ${COMP_WORDS[COMP_CWORD-1]} in
+            --params-file|--session-file|--save-as|--filename)
+                local IFS=$'\\n'
+                COMPREPLY=( $(compgen -f -- "$cur") )
+                return ;;
+        esac
+        case $cmd in""")
+        for name, flags in options.items():
+            print(f"            {quote(name)}) choices={quote(words(flags))} ;;")
+        print("""            *) COMPREPLY=(); return ;;
+        esac
+    fi
+    COMPREPLY=( $(compgen -W "$choices" -- "$cur") )
+}
+complete -F _pmxcli pmxcli""")
+    elif shell == "fish":
+        print("""function __pmxcli_choices
+    set -l args (commandline -opc)
+    set -e args[1]
+    if test "$args[1]" = --json
+        set -e args[1]
+    end
+    if not set -q args[1]
+        if string match -q -- '-*' (commandline -ct)
+            printf '%s\\n' """ + words(top) + """
+        else
+            printf '%s\\n' """ + words(names) + """
+        end
+        return
+    end
+    switch $args[-1]
+        case --params-file --session-file --save-as --filename
+            __fish_complete_path
+            return
+    end
+    switch $args[1]
+        case help commands -h -help --help
+            printf '%s\\n' """ + words(names))
+        for name, flags in options.items():
+            print(f"        case {quote(name)}")
+            print("            printf '%s\\n' " + words(flags))
+        print("""    end
+end
+complete -c pmxcli -f -a '(__pmxcli_choices)'""")
+    else:
+        raise ValueError("Choose zsh, bash or fish.")
+
+
 def main(argv):
+    if argv and argv[0] == "completion":
+        if argv[1:] in (["--help"], ["-h"], ["-help"]):
+            return print("Usage: pmxcli completion {zsh,bash,fish}")
+        if len(argv) != 2:
+            raise ValueError("Usage: pmxcli completion {zsh,bash,fish}")
+        return completion(argv[1])
     if len(argv) == 1 and argv[0] in ("--version", "-version", "-V", "-v", "version"):
         print(f"pmxcli {__version__}")
         return

@@ -187,3 +187,35 @@ brew install anibalojeda/tap/pmxcli
 ```sh
 brew upgrade pmxcli
 ```
+
+### Tab completion
+
+Starting with v1.4.0, the Homebrew formula installs Zsh, Bash and Fish completions.
+Open a new terminal and type `pmxcli reso` followed by Tab to complete `resources`.
+Try `pmxcli vm-status --vmi` followed by Tab to complete `--vmid`.
+Suggestions come from the local command catalog. They never query your cluster.
+
+- **Zsh** — Load Homebrew’s shell environment before running `autoload -Uz compinit && compinit` in `~/.zshrc`. If you already run compinit, keep a single initialization.
+- **Bash** — Enable bash-completion or add `source "$(brew --prefix)/etc/bash_completion.d/pmxcli"` to your Bash startup file.
+- **Fish** — Fish loads the Homebrew completion automatically when the Homebrew share directory is on its completion path.
+
+For standalone installations, generate the script again after upgrades. Choose the commands for your shell.
+
+```sh
+# Zsh — run once per installation or upgrade.
+mkdir -p ~/.zfunc
+pmxcli completion zsh > ~/.zfunc/_pmxcli
+# Add this line to ~/.zshrc before compinit.
+fpath=(~/.zfunc $fpath)
+```
+
+```bash
+# Bash — add to ~/.bashrc
+source <(pmxcli completion bash)
+```
+
+```fish
+# Fish — run once per installation or upgrade
+mkdir -p ~/.config/fish/completions
+pmxcli completion fish > ~/.config/fish/completions/pmxcli.fish
+```
