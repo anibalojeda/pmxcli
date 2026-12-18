@@ -4,7 +4,13 @@
 
 Use a standard Windows account on an Intel or AMD 64-bit PC. No Python installation, administrator privileges or PATH changes are required. The preview is unsigned. Follow your organization's software policy and do not bypass security warnings.
 
-Extract the preview ZIP. Keep the runtime folder beside proxmoxcli.exe. Copy the **ProxmoxCLI** folder into your user folder. You can open your user folder by typing `%USERPROFILE%` into the File Explorer address bar. For a Windows user named Alex, these are the two locations:
+1. Sign in to GitHub and open the [Windows preview builds](https://github.com/anibalojeda/proxmoxcli/actions/workflows/binaries.yml?query=branch%3Awindows-preview). Select a successful run and download **proxmoxcli-windows-amd64** under **Artifacts**.
+2. In File Explorer, enter `%USERPROFILE%` in the address bar and create a folder called **ProxmoxCLI**.
+3. Extract the ZIP into that folder. Rename `proxmoxcli-windows-amd64.exe` to `proxmoxcli.exe`. Turn on **View → Show → File name extensions** first to avoid a double extension. Keep `SHA256SUMS.txt` for verification.
+
+The GitHub build is a single executable. The earlier local portable ZIP has a separate runtime folder and predates the Windows ownership fix. Use the GitHub build for testing.
+
+For a Windows user named Alex, the two locations are:
 
 | File | Example location |
 | --- | --- |

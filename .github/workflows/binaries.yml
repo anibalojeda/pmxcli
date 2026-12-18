@@ -104,10 +104,14 @@ jobs:
           icacls $config /grant '*S-1-1-0:R'
           $result = & $exe config-check 2>&1 | Out-String
           if ($LASTEXITCODE -ne 1 -or $result -notmatch 'Restrict the credential file') { throw $result }
-          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          Write-Output $hash
+          "$hash  proxmoxcli.exe" | Set-Content (Join-Path (Split-Path $exe) 'SHA256SUMS.txt') -Encoding ascii
           exit 0
       - uses: actions/upload-artifact@v4
         with:
           name: proxmoxcli-windows-amd64
-          path: dist/proxmoxcli-windows-amd64.exe
+          path: |
+            dist/proxmoxcli-windows-amd64.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error

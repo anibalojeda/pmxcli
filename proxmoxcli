@@ -68,6 +68,9 @@ def init_config(path):
             icacls = Path(win32api.GetSystemDirectory()) / "icacls.exe"
             with path.open("xb"):
                 pass
+            # Elevated Windows accounts can create files owned by Administrators.
+            subprocess.run([str(icacls), str(path), "/setowner", f"*{sid}"],
+                           check=True, stdout=subprocess.DEVNULL)
             subprocess.run([str(icacls), str(path), "/inheritance:r", "/grant:r",
                             f"*{sid}:F"], check=True, stdout=subprocess.DEVNULL)
         except (pywintypes.error, subprocess.CalledProcessError) as exc:

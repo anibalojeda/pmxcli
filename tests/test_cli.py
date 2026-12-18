@@ -90,6 +90,7 @@ class OfflineTests(unittest.TestCase):
                 import win32api
                 token = security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
                 sid = security.ConvertSidToStringSid(security.GetTokenInformation(token, security.TokenUser)[0])
+                subprocess.run(["icacls", str(p), "/setowner", f"*{sid}"], check=True)
                 subprocess.run(["icacls", str(p), "/inheritance:r", "/grant:r", f"*{sid}:F"], check=True)
             else:
                 p.chmod(0o600)
