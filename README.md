@@ -139,7 +139,7 @@ Most names combine the HTTP method and path, with path fields written as `by-FIE
 - API commands print JSON by default. Use `--param net0=VALUE` for indexed fields such as net[n].
 - Pass a JSON object through `--params-file FILE` or `--params-file -` for stdin. Prefer stdin or a private file for secrets. Use arrays for repeated values. Protect output that may include credentials.
 - Five routes marked with an asterisk do not accept API tokens. Ticket login uses supplied credentials. Other restricted routes require an existing owner-only JSON session file with `ticket` and `csrf` fields via `--session-file`. The standard config is still required.
-- Upload uses a local `--filename`. File restore downloads require a new destination via `--save-as`. Interactive console connections and task monitoring are not implemented by the route catalog.
+- Upload uses a local `--filename`. File restore downloads require a new destination via `--save-as`. pmxcli verifies the byte count when the server supplies Content-Length and rejects incomplete chunked transfers. It publishes the completed file without overwriting existing files. The destination filesystem must support hard links. Without a length or chunk framing, a clean disconnect cannot be distinguished from a complete download. Interactive console connections and task monitoring are not implemented by the route catalog.
 
 ## Troubleshooting
 

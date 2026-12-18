@@ -10,8 +10,9 @@ from pathlib import Path
 import ssl
 import stat
 import sys
+import tempfile
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 CONFIG = Path.home() / ".proxmox/config"
 
 
@@ -136,8 +137,22 @@ def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None
         if not 200 <= response.status < 300:
             raise ValueError(f"HTTP {response.status} from Proxmox. Check parameters and permissions.")
         if output:
-            with open(output, "xb") as stream:
-                shutil.copyfileobj(response, stream)
+            if response.status != 200:
+                raise ValueError(f"Expected a full download, got HTTP {response.status}.")
+            expected = response.length
+            stream = tempfile.NamedTemporaryFile(
+                dir=Path(output).parent, prefix=".pmxcli-", delete=False)
+            try:
+                with stream:
+                    shutil.copyfileobj(response, stream)
+                    received = stream.tell()
+                    if expected is not None and received != expected:
+                        raise ValueError(
+                            f"Incomplete download: expected {expected} bytes, received {received}.")
+                # Publish atomically without overwriting a concurrent download.
+                os.link(stream.name, output)
+            finally:
+                os.unlink(stream.name)
             return {"saved":output}
         if response.status == 204:
             return None
