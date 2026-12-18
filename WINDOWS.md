@@ -1,18 +1,18 @@
-# PMXCLI for Windows x64
+# pmxcli for Windows x64
 
 ## 1. Put the app in a folder
 
 Use a standard Windows account on an Intel or AMD 64-bit PC. No Python installation, administrator privileges or PATH changes are required. The preview is unsigned. Follow your organization's software policy and do not bypass security warnings.
 
 1. Download [pmxcli-windows-amd64.exe and SHA256SUMS](https://github.com/anibalojeda/pmxcli/releases/latest) from the same release.
-2. Open `%USERPROFILE%` in File Explorer and create a folder named **PMXCLI**.
+2. Open `%USERPROFILE%` in File Explorer and create a folder named **pmxcli**.
 3. Move both files into the folder. Turn on **View → Show → File name extensions**. Rename `pmxcli-windows-amd64.exe` to `pmxcli.exe`.
 
 For a Windows user named Alex, the two locations are:
 
 | File | Example location |
 | --- | --- |
-| Application | `C:\Users\Alex\PMXCLI\pmxcli.exe` |
+| Application | `C:\Users\Alex\pmxcli\pmxcli.exe` |
 | Private settings | `C:\Users\Alex\.proxmox\config` |
 
 Only the application belongs in the downloaded folder. Your settings stay in your Windows profile when you replace the app.
@@ -22,7 +22,7 @@ Only the application belongs in the downloaded folder. Your settings stay in you
 Open PowerShell. The commands use your own profile automatically. Do not type “Alex”.
 
 ```powershell
-cd "$HOME\PMXCLI"
+cd "$HOME\pmxcli"
 Get-FileHash .\pmxcli.exe -Algorithm SHA256
 ```
 
@@ -77,10 +77,10 @@ This verifies local file permissions and format. It does not test the token agai
 Use the full path in PowerShell:
 
 ```powershell
-& "$HOME\PMXCLI\pmxcli.exe" resources
+& "$HOME\pmxcli\pmxcli.exe" resources
 ```
 
-For a shorter command, add the application folder to your **user** Path under **Edit environment variables for your account → Path → Edit → New**. Use the full folder path printed by `Join-Path $HOME 'PMXCLI'`. Open a new PowerShell window and run `pmxcli --version`.
+For a shorter command, add the application folder to your **user** Path under **Edit environment variables for your account → Path → Edit → New**. Use the full folder path printed by `Join-Path $HOME 'pmxcli'`. Open a new PowerShell window and run `pmxcli --version`.
 
 ## Common problems
 

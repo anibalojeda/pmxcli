@@ -1,8 +1,8 @@
-# PMXCLI
+# pmxcli
 
-I built PMXCLI to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
+I built pmxcli to answer everyday questions about my Proxmox VE servers from the terminal. I can look up a virtual machine by name, see which containers are running and check how much storage is in use.
 
-I designed PMXCLI to feel familiar to anyone who uses the AWS CLI. Once you configure an API token, you can start a VM or take a snapshot from your own terminal without opening the Proxmox web interface or logging in over SSH.
+I designed pmxcli to feel familiar to anyone who uses the AWS CLI. Once you configure an API token, you can start a VM or take a snapshot from your own terminal without opening the Proxmox web interface or logging in over SSH.
 
 The Python client includes searchable help for 716 API operations. I can preview a change offline and check the request before sending it. Commands that make changes require an explicit --execute flag.
 
@@ -170,7 +170,7 @@ The generator parses the embedded JSON without executing JavaScript. The upstrea
 GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE). Generated endpoint descriptions and metadata are derived from Proxmox VE, copyright Proxmox Server Solutions GmbH and contributors. See the [upstream copyright notice](https://github.com/proxmox/pve-manager/blob/master/debian/copyright). This is an independent client with no affiliation with Proxmox Server Solutions GmbH.
 
 ## Disclaimer
-PMXCLI is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
+pmxcli is an independent, open-source project built using the official Proxmox VE REST API. It is not affiliated with, endorsed by, or officially supported by Proxmox Server Solutions GmbH. All trademarks and rights to the Proxmox name belong to their respective owners.
 
 ## Homebrew
 
