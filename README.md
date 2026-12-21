@@ -120,6 +120,18 @@ key=reader@pve!inventory=REPLACE_WITH_TOKEN_SECRET
 
 Keep credentials out of source control, shell history, screenshots and issues. Use a dedicated account for read-only work.
 
+## Diagnose a connection
+
+Run `pmxcli doctor` to check the configuration file, credential permissions, DNS,
+TCP, TLS, API authentication, Proxmox version, cluster status, QEMU VM visibility
+and the token’s effective `VM.Audit` privilege. The command makes read-only requests
+and never changes settings. Use `pmxcli config-check` for an offline check.
+
+A failed prerequisite skips dependent checks. No visible VMs produces a warning.
+A successful permission query with no `VM.Audit` entry produces a failure.
+An unavailable permission report produces a warning. A grant on one path does
+not imply access to every VM. Exit status is 1 on failure and 0 for warnings alone.
+
 ## Read live information
 
 These examples contact the configured host. Replace the sample node, ID and name with your own.

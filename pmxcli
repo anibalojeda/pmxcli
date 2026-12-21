@@ -11,12 +11,13 @@ import http.client
 import json
 import os
 from pathlib import Path
+import socket
 import ssl
 import stat
 import sys
 import tempfile
 
-__version__ = "1.7.0"
+__version__ = "1.8.0"
 CONFIG = Path.home() / ".pmxcli/config"
 
 
@@ -212,16 +213,20 @@ def validate_host(host):
 def config(path):
     with path.open(encoding="utf-8-sig") as f:
         check_private_file(f)
-        opts = {}
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            name, sep, val = line.partition("=")
-            name = name.strip()
-            if not sep or name not in ("cluster", "key", "port", "fingerprint") or name in opts:
-                raise ValueError("Invalid or duplicate config setting.")
-            opts[name] = val.strip()
+        return read_settings(f)
+
+
+def read_settings(f):
+    opts = {}
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, sep, val = line.partition("=")
+        name = name.strip()
+        if not sep or name not in ("cluster", "key", "port", "fingerprint") or name in opts:
+            raise ValueError("Invalid or duplicate config setting.")
+        opts[name] = val.strip()
     return validate_config(opts)
 
 
@@ -277,6 +282,129 @@ def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None
         return json.load(response)["data"]
     finally:
         conn.close()
+
+
+def doctor(path):
+    labels = ["Configuration file", "Credential permissions", "DNS resolution",
+              "TCP connectivity", "TLS certificate", "API authentication",
+              "Proxmox version", "Cluster connectivity", "VM visibility", "VM.Audit permission"]
+    results = [("skipped", "") for _ in labels]
+    errors = (OSError, ValueError, http.client.HTTPException, KeyError, TypeError)
+
+    def check(i, action, hint, warning=False):
+        try:
+            value = action()
+        except errors as exc:
+            match = re.match(r"HTTP (\d{3}) from Proxmox", str(exc))
+            detail = f"HTTP {match[1]}. " if match else ""
+            results[i] = ("warning" if warning else "failed", detail + hint)
+            return None
+        results[i] = ("passed", "")
+        return value
+
+    def diagnose():
+        if not path.is_file():
+            results[0] = ("failed", "Expected a regular file at ~/.pmxcli/config. See pmxcli config-init --help.")
+            return
+        stream = check(0, lambda: path.open(encoding="utf-8-sig"), "Cannot open ~/.pmxcli/config.")
+        if stream is None:
+            return
+        with stream:
+            check(1, lambda: check_private_file(stream), "Restrict the file to its owner.")
+            if results[1][0] != "passed":
+                results[0] = ("passed", "File present. Contents unchecked.")
+                return
+            settings = check(0, lambda: read_settings(stream), "Check settings with pmxcli config-check.")
+        if settings is None:
+            return
+        host, port, _, pin = settings
+        if not check(2, lambda: socket.getaddrinfo(host, port, type=socket.SOCK_STREAM),
+                     "Check the cluster address and resolver."):
+            return
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            results[2] = ("passed", "IP address configured. No DNS lookup needed.")
+        def tcp():
+            with socket.create_connection((host, port), timeout=12):
+                return True
+
+        def tls():
+            conn = tls_connection(host, port, verify=not pin)
+            try:
+                conn.connect()
+                if pin and peer_pin(conn) != pin:
+                    raise ValueError("Fingerprint mismatch")
+                return True
+            finally:
+                conn.close()
+
+        if not check(3, tcp, "Check the port, routing and firewall."):
+            return
+        if not check(4, tls, "Check TLS and independently verify the saved fingerprint." if pin
+                     else "Check certificate trust, hostname and expiry."):
+            return
+        results[4] = ("passed", "Saved fingerprint matched." if pin else "CA and hostname verified.")
+
+        def request(endpoint, expected):
+            data = fetch(settings, endpoint)
+            if not isinstance(data, expected) or (expected is list and
+                    not all(isinstance(row, dict) for row in data)):
+                raise ValueError("Unexpected API response")
+            return data
+
+        guests = check(5, lambda: request("cluster/resources", list),
+                       "Could not verify access. Check the API token and endpoint.")
+        if guests is None:
+            return
+        version = check(6, lambda: request("version", dict), "Cannot retrieve /version.")
+        if version is not None:
+            number = version.get("version")
+            if isinstance(number, str) and re.fullmatch(r"[0-9][0-9A-Za-z.+~-]{0,63}", number):
+                results[6] = ("passed", number)
+            else:
+                results[6] = ("warning", "No recognizable version returned.")
+        status = check(7, lambda: request("cluster/status", list), "Cannot read /cluster/status.")
+        if status is not None:
+            if not status:
+                results[7] = ("warning", "No cluster status records returned.")
+            elif any(r.get("type") == "cluster" and r.get("quorate") == 0 for r in status):
+                results[7] = ("warning", "Cluster reports no quorum.")
+        count = sum(r.get("type") == "qemu" for r in guests)
+        results[8] = ("passed", f"{count} visible") if count else ("warning", "No QEMU VMs visible.")
+        rights = check(9, lambda: request("access/permissions", dict),
+                       "Could not verify effective privileges.", warning=True)
+        if rights is not None:
+            if any(not isinstance(p, dict) for p in rights.values()):
+                results[9] = ("warning", "Unexpected permission response.")
+            elif any("VM.Audit" in p for p in rights.values()):
+                results[9] = ("passed", "Present in effective permissions.")
+            else:
+                results[9] = ("failed", "Missing VM.Audit permission")
+
+    diagnose()
+    marks = {"passed": "✓", "warning": "⚠", "failed": "✗", "skipped": "-"}
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        "".join(marks.values()).encode(encoding)
+    except UnicodeEncodeError:
+        marks = dict(zip(marks, ["OK", "WARN", "FAIL", "-"]))
+    print("pmxcli Diagnostics\n")
+    for label, (state, detail) in zip(labels, results):
+        if detail == "Missing VM.Audit permission":
+            label, detail = detail, ""
+        suffix = " (skipped)" if state == "skipped" else (" - " + detail if detail else "")
+        print(marks[state], label + suffix)
+    totals = Counter(state for state, _ in results)
+    summary = [f"{totals['passed']} passed", f"{totals['warning']} warning" + ("" if totals["warning"] == 1 else "s"),
+               f"{totals['failed']} failed"]
+    if totals["skipped"]:
+        summary.append(f"{totals['skipped']} skipped")
+    print("\nResult: " + ", ".join(summary))
+    if totals["failed"]:
+        raise SystemExit(1)
 
 
 def table(headers, rows):
@@ -368,6 +496,7 @@ def index(search=""):
 pmxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
   completion SHELL    Generate offline completions for zsh, bash or fish
   config-init     Verify TLS and test the API key before saving settings
+  doctor          Diagnose configuration, network and API access
   config-check    Validate offline or test access with --connect
   fingerprint     Show the server certificate SHA-256 or confirm --update
   resources    Guest and storage summary
@@ -516,9 +645,9 @@ def completion(shell):
     from shlex import quote
 
     commands = sorted(set(CAT) | {"resources", "cluster", "vm-ip"})
-    names = commands + ["config-init", "config-check", "fingerprint", "version", "help", "commands", "completion"]
+    names = commands + ["doctor", "config-init", "config-check", "fingerprint", "version", "help", "commands", "completion"]
     top = list(HELP) + ["--version", "-version", "-V", "-v", "--json"]
-    options = {"fingerprint": ["--update"], "config-check": ["--connect"], "completion": ["zsh", "bash", "fish"]}
+    options = {"doctor": list(HELP), "fingerprint": ["--update"], "config-check": ["--connect"], "completion": ["zsh", "bash", "fish"]}
     for name in commands:
         options[name] = list(parser_for(name)._option_string_actions)
 
@@ -663,6 +792,12 @@ def vm_ip(args):
 
 
 def main(argv):
+    if argv and argv[0] == "doctor":
+        if len(argv) == 2 and argv[1] in HELP:
+            return print("pmxcli doctor runs read-only configuration, network, TLS and Proxmox API checks. Exit 1 on failure.")
+        if len(argv) != 1:
+            raise ValueError("Use pmxcli doctor --help")
+        return doctor(CONFIG)
     if argv and argv[0] == "completion":
         if argv[1:] in (["--help"], ["-h"], ["-help"]):
             return print("Usage: pmxcli completion {zsh,bash,fish}")
