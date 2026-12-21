@@ -95,8 +95,10 @@ jobs:
           # The interactive prompt is covered with mocked input by the unit tests.
           New-Item -Type File -Path $config | Out-Null
           $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-          icacls $config /setowner "*$sid"
-          icacls $config /inheritance:r /grant:r "*${sid}:F"
+          # Replace any explicit runner grants as well as inherited permissions.
+          $acl = [System.Security.AccessControl.FileSecurity]::new()
+          $acl.SetSecurityDescriptorSddlForm("O:${sid}D:P(A;;FA;;;${sid})")
+          Set-Acl -LiteralPath $config -AclObject $acl
           Set-Content $config 'cluster=lab.example.org','key=demo@pve!test=placeholder' -Encoding utf8
           if (-not ((& $exe config-check) -match 'Configuration OK')) { throw 'Private configuration failed' }
           Add-Content $config 'port=0' -Encoding utf8
