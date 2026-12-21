@@ -8,9 +8,16 @@ I designed pmxcli to feel familiar to anyone who uses the AWS CLI. Once you conf
 
 The Python client includes searchable help for 716 API operations. I can preview a change offline and check the request before sending it. Commands that make changes require an explicit --execute flag.
 
-## Upgrading from an earlier release
+## Quick start with Homebrew
 
-The executable is now `pmxcli`. Update your scripts and aliases. Starting with v1.6.0, pmxcli reads only `~/.pmxcli/config`. It leaves `~/.proxmox/config` untouched. If the new file does not exist, run `pmxcli config-init` and enter your port. Compare any fingerprint prompt with a trusted record for that same server. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
+Install pmxcli and preview a request without connecting to a cluster.
+
+```sh
+brew install anibalojeda/tap/pmxcli
+pmxcli resources --preview
+```
+
+To see your VMs, containers and storage, run `pmxcli config-init` once. Enter your cluster address, port and API key when prompted. If you see a certificate fingerprint, [verify it before continuing](#connect-to-proxmox). Then run `pmxcli resources`.
 
 ## Standalone downloads
 
