@@ -10,7 +10,7 @@ The Python client includes searchable help for 716 API operations. I can preview
 
 ## Upgrading from an earlier release
 
-The executable is now `pmxcli`. Update your scripts and aliases. Starting with v1.6.0, pmxcli reads only `~/.pmxcli/config`. It leaves `~/.proxmox/config` untouched. Run `pmxcli config-init` once and carry over any custom port and verified fingerprint before connecting. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
+The executable is now `pmxcli`. Update your scripts and aliases. Starting with v1.6.0, pmxcli reads only `~/.pmxcli/config`. It leaves `~/.proxmox/config` untouched. If the new file does not exist, run `pmxcli config-init` and enter your port. Compare any fingerprint prompt with a trusted record for that same server. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
 
 ## Standalone downloads
 
@@ -78,7 +78,24 @@ pmxcli config-init
 pmxcli config-check
 ```
 
-Enter the cluster IP or hostname, then paste the full API key in the form `user@realm!token-id=secret`. The key stays hidden while you type. Do not include the `key=` prefix. Neither command contacts the cluster. Setup creates `~/.pmxcli/config` with owner-only access and refuses to overwrite it. Edit that file to change the default port or set a verified fingerprint.
+In v1.6.1, setup requires a connection to the cluster. Enter the hostname or IP and port (default 8006). If normal certificate and hostname validation succeeds, setup continues without saving a fingerprint.
+
+If validation fails, setup displays the certificate’s SHA-256 fingerprint. Compare it with the certificate served by that endpoint using an independent, trusted channel. For a direct connection to the default Proxmox service, run this on the node’s trusted console.
+
+```sh
+openssl s_client -connect localhost:8006 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+For a reverse proxy, check the certificate on the proxy instead. If you cannot verify a match, press Enter to cancel. Answer `yes` only after verifying the entire fingerprint.
+
+Enter the full API key as `user@realm!token-id=secret` without the `key=` prefix. Input stays hidden. Setup tests read-only access to `/cluster/resources` before creating an owner-only file. It refuses to overwrite existing settings.
+
+| Command | Behavior |
+| --- | --- |
+| `pmxcli config-check` | Checks format and permissions offline. |
+| `pmxcli config-check --connect` | Also tests authenticated access. |
+| `pmxcli fingerprint` | Displays the presented fingerprint without sending credentials. Returns an error if it differs from the saved value. |
+| `pmxcli fingerprint --update` | Adds or replaces a pin after confirmation and a second TLS check. |
 
 Example configuration with placeholders:
 
@@ -92,7 +109,7 @@ key=reader@pve!inventory=REPLACE_WITH_TOKEN_SECRET
 - **cluster** accepts a hostname or IP without a scheme, port or path.
 - **key** combines the complete token ID and secret, separated by an equals sign. Do not add quotes or the PVEAPIToken prefix.
 - **port** defaults to 8006.
-- **fingerprint** is optional. Without it, the client checks the certificate chain and hostname using Python's trusted CAs. A configured SHA-256 pin replaces those checks with an exact certificate match. Verify the pin independently through the server console. After certificate renewal, verify the replacement before changing the pin.
+- **fingerprint** is optional. Without it, the client checks the certificate chain and hostname using Python's trusted CAs. A configured SHA-256 pin replaces those checks with an exact certificate match. Verify the pin independently through the server console. After certificate renewal, independently verify the new value with `pmxcli fingerprint --update`, then run `pmxcli config-check --connect`.
 
 Keep credentials out of source control, shell history, screenshots and issues. Use a dedicated account for read-only work.
 

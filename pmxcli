@@ -15,7 +15,7 @@ import stat
 import sys
 import tempfile
 
-__version__ = "1.6.0"
+__version__ = "1.6.1"
 CONFIG = Path.home() / ".pmxcli/config"
 
 
@@ -54,13 +54,93 @@ def check_private_file(stream):
         raise ValueError("Unable to verify Windows credential file permissions.") from exc
 
 
+def tls_connection(host, port, verify):
+    context = ssl.create_default_context()
+    if not verify:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return http.client.HTTPSConnection(host, port, context=context, timeout=12)
+
+
+def peer_pin(conn):
+    return hashlib.sha256(conn.sock.getpeercert(True)).hexdigest()
+
+
+def probe(host, port, verify=False):
+    """TLS handshake only. Never send an HTTP request or credentials."""
+    conn = tls_connection(host, port, verify)
+    try:
+        conn.connect()
+        return peer_pin(conn)
+    finally:
+        conn.close()
+
+
+def display_pin(pin):
+    return bytes.fromhex(pin).hex(":").upper()
+
+
+def confirm_pin(host, port, pin):
+    print(f"{host} port {port} SHA-256: {display_pin(pin)}")
+    print("Compare every byte with the certificate shown on the trusted server console.")
+    try:
+        answer = input("Verified independently? Trust and save this certificate? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        raise ValueError("Certificate not accepted. No changes made.")
+
+
+def fingerprint(path, update):
+    if update and path.is_symlink():
+        raise ValueError("Cannot replace a symlinked configuration.")
+    host, port, _, saved = config(path)
+    original = path.read_bytes() if update else None
+    pin = probe(host, port)
+    if saved:
+        print("Saved SHA-256:", display_pin(saved))
+    if not update or pin == saved:
+        print(f"{host} port {port} presented SHA-256: {display_pin(pin)}")
+        if saved and pin != saved:
+            raise ValueError("Certificate differs from saved fingerprint.")
+        print("Matches saved fingerprint." if saved else "No saved fingerprint. Identity unverified.")
+        return
+    confirm_pin(host, port, pin)
+    if probe(host, port) != pin:
+        raise ValueError("Certificate changed during confirmation. No changes made.")
+    lines = original.decode("utf-8-sig").splitlines()
+    lines = [line for line in lines if line.partition("=")[0].strip() != "fingerprint"]
+    lines.append("fingerprint=" + pin)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temp = Path(directory) / "config"
+        write_private(temp, "\n".join(lines) + "\n")
+        if path.is_symlink() or path.read_bytes() != original:
+            raise ValueError("Configuration changed during confirmation. Retry.")
+        os.replace(temp, path)
+    print("Verified fingerprint saved.")
+
+
+def check_connection(settings):
+    fetch(settings, "cluster/resources")
+    print("Authenticated connection successful.")
+
+
 def init_config(path):
-    """Prompt locally and never overwrite existing credentials."""
+    """Verify the server and never overwrite existing credentials."""
     if path.exists() or path.is_symlink():
         raise ValueError(f"Configuration already exists at {path}. No changes made.")
     try:
         host = input("Cluster IP or hostname: ").strip()
         validate_host(host)
+        port = parse_port(input("Port [8006]: ").strip())
+        pin = ""
+        print("Checking TLS certificate...")
+        try:
+            probe(host, port, verify=True)
+        except ssl.SSLCertVerificationError as exc:
+            print("Certificate verification failed:", exc.verify_message)
+            pin = probe(host, port)
+            confirm_pin(host, port, pin)
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             token = getpass.getpass("API key (user@realm!token-id=secret, hidden): ").strip()
@@ -68,7 +148,18 @@ def init_config(path):
         raise ValueError("Use an interactive terminal that can hide the API key.") from None
     except (EOFError, KeyboardInterrupt):
         raise ValueError("Setup cancelled. No configuration written.") from None
-    validate_config({"cluster": host, "key": token})
+    opts = {"cluster": host, "port": str(port), "key": token}
+    if pin:
+        opts["fingerprint"] = pin
+    check_connection(validate_config(opts))
+    contents = f"cluster={host}\nport={port}\nkey={token}\n"
+    if pin:
+        contents += f"fingerprint={pin}\n"
+    write_private(path, contents)
+    print(f"Created private configuration at {path}")
+
+
+def write_private(path, contents):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name == "nt":
         import win32security as security
@@ -96,8 +187,14 @@ def init_config(path):
         check_private_file(stream)
         if stream.read(1):
             raise ValueError("Configuration is not empty. No changes made.")
-        stream.write(f"cluster={host}\nport=8006\nkey={token}\n")
-    print(f"Created private configuration at {path}")
+        stream.write(contents)
+
+
+def parse_port(value):
+    port = value or "8006"
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise ValueError("Invalid port.")
+    return int(port)
 
 
 def validate_host(host):
@@ -135,26 +232,20 @@ def validate_config(opts):
     if (not re.fullmatch(r"[^@!\s=]+@[^@!\s=]+![^@!\s=]+", identity)
             or not secret or not token.isascii() or not token.isprintable() or " " in token):
         raise ValueError("Expected key=user@realm!token-id=secret.")
-    port = opts.get("port") or "8006"
-    if not port.isdigit() or not 1 <= int(port) <= 65535:
-        raise ValueError("Invalid port.")
+    port = parse_port(opts.get("port"))
     pin = opts.get("fingerprint", "").replace(":", "").lower()
     if "fingerprint" in opts and (len(pin) != 64 or any(c not in "0123456789abcdef" for c in pin)):
         raise ValueError("Invalid SHA-256 certificate fingerprint.")
-    return host, int(port), token, pin
+    return host, port, token, pin
 
 
 def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None):
     host, port, token, pin = settings
-    context = ssl.create_default_context()
-    if pin:
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-    conn = http.client.HTTPSConnection(host, port, context=context, timeout=12)
+    conn = tls_connection(host, port, verify=not pin)
     try:
         conn.connect()
-        if pin and hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() != pin:
-            raise ValueError("Certificate fingerprint changed. Verify it before updating config.")
+        if pin and peer_pin(conn) != pin:
+            raise ValueError("Certificate fingerprint changed. Verify independently before running pmxcli fingerprint --update.")
         headers = dict(headers or {})
         if "Cookie" not in headers and not (endpoint=="access/ticket" and method=="POST"):
             headers["Authorization"] = "PVEAPIToken=" + token
@@ -244,8 +335,9 @@ def index(search=""):
 
 pmxcli COMMAND [options]     {len(CAT)} published Proxmox VE API operations
   completion SHELL    Generate offline completions for zsh, bash or fish
-  config-init     Prompt for cluster and hidden API key in ~/.pmxcli/config
-  config-check    Check local credentials file format and permissions offline
+  config-init     Verify TLS and test the API key before saving settings
+  config-check    Validate offline or test access with --connect
+  fingerprint     Show the server certificate SHA-256 or confirm --update
   resources    Guest and storage summary
   cluster      Cluster and node summary
   help WORD    Filter commands by name, path or description
@@ -385,9 +477,9 @@ def completion(shell):
     from shlex import quote
 
     commands = sorted(set(CAT) | {"resources", "cluster", "vm-ip"})
-    names = commands + ["config-init", "config-check", "version", "help", "commands", "completion"]
+    names = commands + ["config-init", "config-check", "fingerprint", "version", "help", "commands", "completion"]
     top = list(HELP) + ["--version", "-version", "-V", "-v", "--json"]
-    options = {"completion": ["zsh", "bash", "fish"]}
+    options = {"fingerprint": ["--update"], "config-check": ["--connect"], "completion": ["zsh", "bash", "fish"]}
     for name in commands:
         options[name] = list(parser_for(name)._option_string_actions)
 
@@ -541,15 +633,28 @@ def main(argv):
     if len(argv) == 1 and argv[0] in ("--version", "-version", "-V", "-v", "version"):
         print(f"pmxcli {__version__}")
         return
-    if len(argv) == 2 and argv[0] == "config-init" and argv[1] in HELP:
-        return print("pmxcli config-init prompts for a cluster IP or hostname and hidden API key. "
-                     "Creates ~/.pmxcli/config once. Default port: 8006.")
-    if argv == ["config-init"]:
-        return init_config(CONFIG)
-    if argv == ["config-check"]:
-        host, port, _, _ = config(CONFIG)
-        print(f"Configuration OK: {CONFIG} ({host}:{port}). No connection attempted.")
-        return
+    if argv and argv[0] in ("config-init", "config-check", "fingerprint"):
+        command = argv[0]
+        if argv[1:] in (["-h"], ["-help"], ["--help"]):
+            return print({
+                "config-init": "pmxcli config-init verifies TLS on the selected port (default 8006) "
+                               "and tests the hidden API key before creating ~/.pmxcli/config.",
+                "config-check": "pmxcli config-check [--connect] validates settings offline by default. "
+                                "Use --connect to test authenticated access.",
+                "fingerprint": "pmxcli fingerprint [--update] displays the presented SHA-256. "
+                               "Use --update to confirm and save a verified fingerprint.",
+            }[command])
+        if argv == ["config-init"]:
+            return init_config(CONFIG)
+        if command == "fingerprint" and argv[1:] in ([], ["--update"]):
+            return fingerprint(CONFIG, "--update" in argv)
+        if command == "config-check" and argv[1:] in ([], ["--connect"]):
+            settings = config(CONFIG)
+            print(f"Configuration OK: {CONFIG} ({settings[0]}:{settings[1]}).")
+            if "--connect" in argv:
+                return check_connection(settings)
+            return print("No connection attempted.")
+        raise ValueError(f"Use pmxcli {command} --help")
     if not argv or argv[0] in HELP+("help","commands"):
         return index(" ".join(argv[1:]))
     if argv[0]=="--json" and len(argv)>1:argv=argv[1:]+["--json"]

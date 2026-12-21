@@ -74,8 +74,9 @@ class OfflineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / ".pmxcli" / "config"
             key = "demo@pve!test=placeholder"
-            with patch("builtins.input", return_value="192.0.2.10"), patch(
-                    "getpass.getpass", return_value=key), patch.dict(main.__globals__, CONFIG=target):
+            with patch("builtins.input", side_effect=["192.0.2.10", ""]), patch(
+                    "getpass.getpass", return_value=key), patch.dict(main.__globals__, CONFIG=target,
+                    probe=lambda *a, **kw: None, fetch=lambda *a: []):
                 main(["config-init"])
                 main(["config-check"])
             self.assertEqual(cli["config"](target), ("192.0.2.10", 8006, key, ""))
@@ -92,7 +93,8 @@ class OfflineTests(unittest.TestCase):
             target = Path(tmp) / ".pmxcli" / "config"
             for host, value in [("https://lab", "bad"), ("lab:8006", "bad"),
                                 ("lab", "invalid"), ("lab", KeyboardInterrupt())]:
-                with patch("builtins.input", return_value=host), patch(
+                with patch("builtins.input", side_effect=[host, ""]), patch.dict(
+                        main.__globals__, probe=lambda *a, **kw: None), patch(
                         "getpass.getpass", side_effect=[value]), self.assertRaises(ValueError):
                     cli["init_config"](target)
                 self.assertFalse(target.exists())

@@ -41,9 +41,11 @@ The first command prints the version. The second shows a request without contact
 .\pmxcli.exe config-init
 ```
 
-Enter the cluster IP or hostname, then paste the full API key at the hidden prompt. Use the format `user@realm!token-id=secret` without the `key=` prefix. Setup creates a private file and refuses to overwrite existing settings.
+Enter the cluster IP or hostname and port (default 8006). Setup connects to the server. If certificate validation fails, compare the entire SHA-256 fingerprint with the trusted server console as described in the [connection guide](README.md#connect-to-proxmox). Press Enter to cancel if unsure.
 
-Version 1.6.0 uses only `$HOME\.pmxcli\config`. The previous `$HOME\.proxmox\config` is left untouched. To carry over a custom port or verified fingerprint, edit the new file with `notepad.exe "$HOME\.pmxcli\config"` before connecting.
+Enter the API key as `user@realm!token-id=secret` at the hidden prompt. Setup tests read-only API access before creating `$HOME\.pmxcli\config`. Existing settings and the legacy `$HOME\.proxmox\config` are left untouched.
+
+Use `.\pmxcli.exe fingerprint` to inspect the server certificate. After renewal, run `.\pmxcli.exe fingerprint --update` and confirm only after independently verifying the replacement.
 
 Example settings with placeholders
 
@@ -58,7 +60,7 @@ key=reader@pve!inventory=REPLACE_WITH_TOKEN_SECRET
 - **key** combines your Proxmox token ID, an equals sign and the secret. Start with read-only access. Never paste the secret into PowerShell or a support message.
 - For a private certificate, add `fingerprint=` followed by the independently verified SHA-256 certificate fingerprint. Never accept an unknown fingerprint.
 
-Press **Ctrl+S** and close Notepad. Keep the filename **config** without a .txt suffix.
+If editing manually, press **Ctrl+S** and close Notepad. Keep the filename **config** without a .txt suffix.
 
 ## 4. Check settings and connect
 
@@ -66,7 +68,7 @@ Press **Ctrl+S** and close Notepad. Keep the filename **config** without a .txt 
 .\pmxcli.exe config-check
 ```
 
-This verifies local file permissions and format. It does not test the token against Proxmox. When the server is reachable through your network or VPN, try these read-only queries:
+This verifies local file permissions and format. Add `--connect` to test the token against Proxmox. When the server is reachable through your network or VPN, try these read-only queries:
 
 ```powershell
 .\pmxcli.exe cluster
