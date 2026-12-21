@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Proxmox VE command line."""
 import argparse
+import csv
 from collections import Counter
 import getpass
 import warnings
@@ -15,7 +16,7 @@ import stat
 import sys
 import tempfile
 
-__version__ = "1.6.1"
+__version__ = "1.7.0"
 CONFIG = Path.home() / ".pmxcli/config"
 
 
@@ -289,15 +290,46 @@ def gib(value):
     return "-" if value is None else f"{value / 2**30:.1f}"
 
 
-def resources(items):
+def show_resources(items, args):
+    kind = {"vm": "qemu", "ct": "lxc"}.get(args.type, args.type)
+    filters = {"type": kind, "status": args.status, "node": args.node}
+    filters = {key: value for key, value in filters.items() if value is not None}
+    rows = [item for item in items if all(
+        str(item.get(key, "")).casefold() == value.casefold()
+        for key, value in filters.items())]
+    if args.json or args.output == "json":
+        return print(json.dumps(rows, indent=2))
+    if args.output == "csv":
+        fields = ["id", "type", "node", "status"]
+        fields += sorted({key for row in rows for key in row} - set(fields))
+        writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        return
+    if filters and not rows:
+        return print("No matching resources.")
+    if filters:
+        other = [r for r in rows if r["type"] not in ("qemu", "lxc", "storage")]
+        if other:
+            table(["ID", "Type", "Node", "State"], [
+                [r.get(k, "-") for k in ("id", "type", "node", "status")] for r in other])
+    resources(rows, filtered=bool(filters))
+
+
+def resources(items, filtered=False):
     guests = sorted((x for x in items if x["type"] in ("qemu","lxc")), key=lambda x:x["vmid"])
-    for kind, label in [("qemu","VMs"),("lxc","Containers")]:
-        counts = Counter(g["status"] for g in guests if g["type"] == kind)
-        print(label, sum(counts.values()), " ".join(f"{n} {s}" for s,n in sorted(counts.items())))
-    table(["ID","Type","Name","Node","State","vCPU","RAM GiB"], [
-        [g["vmid"],g["type"],g.get("name","-"),g["node"],g["status"],g.get("maxcpu","-"),gib(g.get("maxmem"))]
-        for g in guests])
+    if guests or not filtered:
+        for kind, label in [("qemu","VMs"),("lxc","Containers")]:
+            if filtered and not any(g["type"] == kind for g in guests):
+                continue
+            counts = Counter(g["status"] for g in guests if g["type"] == kind)
+            print(label, sum(counts.values()), " ".join(f"{n} {s}" for s,n in sorted(counts.items())))
+        table(["ID","Type","Name","Node","State","vCPU","RAM GiB"], [
+            [g["vmid"],g["type"],g.get("name","-"),g["node"],g["status"],g.get("maxcpu","-"),gib(g.get("maxmem"))]
+            for g in guests])
     stores = sorted((s for s in items if s["type"]=="storage"),key=lambda s:s["id"])
+    if filtered and not stores:
+        return
     print("\nStorage by name (shared pools may appear more than once)")
     table(["Node","Storage","State","Used GiB","Total GiB"],[
         [s["node"],s["storage"],s["status"],gib(s.get("disk")),gib(s.get("maxdisk"))] for s in stores])
@@ -384,7 +416,14 @@ def parser_for(name):
         allow_abbrev=False,formatter_class=argparse.RawTextHelpFormatter,
         usage="%(prog)s [options]")
     p.add_argument(*HELP,action="help",help="Show command help")
-    p.add_argument("--json",action="store_true",help="Print JSON")
+    output = p.add_mutually_exclusive_group() if name == "resources" else p
+    output.add_argument("--json",action="store_true",help="Print JSON")
+    if name == "resources":
+        output.add_argument("--output", choices=("json", "csv", "table"), default="table",
+                            help="Output format (default table)")
+        p.add_argument("--type", type=str.lower, help="Resource type (vm/qemu, ct/lxc, storage, node or API type)")
+        p.add_argument("--status", help="Exact status, e.g. running or stopped")
+        p.add_argument("--node", help="Exact node name")
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--preview",action="store_true",help="Show request without network access")
     if name == "vm-ip":
@@ -669,7 +708,7 @@ def main(argv):
         settings=config(CONFIG)
         items=fetch(settings,"cluster/resources")
         if name=="resources":
-            return print(json.dumps(items,indent=2)) if args.json else resources(items)
+            return show_resources(items, args)
         status=fetch(settings,"cluster/status")
         nodes=[x for x in items if x["type"]=="node"]
         return print(json.dumps(dict(status=status,nodes=nodes),indent=2)) if args.json else cluster(settings,status,nodes)

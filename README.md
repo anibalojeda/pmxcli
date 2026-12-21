@@ -85,7 +85,7 @@ pmxcli config-init
 pmxcli config-check
 ```
 
-In v1.6.1, setup requires a connection to the cluster. Enter the hostname or IP and port (default 8006). If normal certificate and hostname validation succeeds, setup continues without saving a fingerprint.
+Starting with v1.6.1, setup requires a connection to the cluster. Enter the hostname or IP and port (default 8006). If normal certificate and hostname validation succeeds, setup continues without saving a fingerprint.
 
 If validation fails, setup displays the certificate’s SHA-256 fingerprint. Compare it with the certificate served by that endpoint using an independent, trusted channel. For a direct connection to the default Proxmox service, run this on the node’s trusted console.
 
@@ -140,6 +140,22 @@ These examples contact the configured host. Replace the sample node, ID and name
 | `pmxcli get-access-permissions --path /` | Effective permissions at the root |
 
 Both `vm-status` and `vm-ip` accept an exact case-insensitive name or numeric ID. For `vm-status`, the older `vm-status vmid demo-linux` syntax also works. Duplicate names require an ID. For a direct `vm-status` lookup, specify both `--node lab --vmid 101`. Storage names can share one backing pool. Do not sum capacity across aliases.
+
+## Filter resources
+
+```sh
+pmxcli resources --type vm
+pmxcli resources --status running
+pmxcli resources --node pve01
+pmxcli resources --output json
+pmxcli resources --output csv
+pmxcli resources --output table
+pmxcli resources --type vm --status running --node pve01 --output csv > running.csv
+```
+
+Filters match exact values regardless of case. Each result must match every supplied filter.
+Use `vm` for QEMU guests, `ct` for LXC containers, or a Proxmox resource type such as `storage` or `node`.
+The default unfiltered table summarizes guests and storage. JSON (also available with `--json`) and CSV include all matching API records. CSV uses one header with all returned fields and leaves missing values blank.
 
 ## Prepare a VM without creating it
 
