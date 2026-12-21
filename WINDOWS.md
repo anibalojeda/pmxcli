@@ -13,7 +13,7 @@ For a Windows user named Alex, the two locations are:
 | File | Example location |
 | --- | --- |
 | Application | `C:\Users\Alex\pmxcli\pmxcli.exe` |
-| Private settings | `C:\Users\Alex\.proxmox\config` |
+| Private settings | `C:\Users\Alex\.pmxcli\config` |
 
 Only the application belongs in the downloaded folder. Your settings stay in your Windows profile when you replace the app.
 
@@ -39,12 +39,13 @@ The first command prints the version. The second shows a request without contact
 
 ```powershell
 .\pmxcli.exe config-init
-notepad.exe "$HOME\.proxmox\config"
 ```
 
-The first command creates a private template. It refuses to overwrite an existing config. If you already have one, keep it. If Windows reports a permission error, stop before entering your token.
+Enter the cluster IP or hostname, then paste the full API key at the hidden prompt. Use the format `user@realm!token-id=secret` without the `key=` prefix. Setup creates a private file and refuses to overwrite existing settings.
 
-In Notepad, replace the template with your own settings, using this example as a guide:
+Version 1.6.0 uses only `$HOME\.pmxcli\config`. The previous `$HOME\.proxmox\config` is left untouched. To carry over a custom port or verified fingerprint, edit the new file with `notepad.exe "$HOME\.pmxcli\config"` before connecting.
+
+Example settings with placeholders
 
 ```ini
 cluster=pve.example.org
@@ -85,6 +86,6 @@ For a shorter command, add the application folder to your **user** Path under **
 ## Common problems
 
 - **Command not found** — open the app folder and use `.\pmxcli.exe`. Check that the ZIP was extracted and that the folder is not nested twice.
-- **Config not found** — check `$HOME\.proxmox\config` and make sure Notepad did not add .txt.
+- **Config not found** — check `$HOME\.pmxcli\config` and make sure Notepad did not add .txt.
 - **Access rejected** — the config must belong to your account. Only your account, SYSTEM and local Administrators may have access.
 - **HTTP 401 or 403** — check your token ID and secret, then verify the token's permissions on the requested resources.

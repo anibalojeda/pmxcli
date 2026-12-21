@@ -84,7 +84,7 @@ jobs:
           $exe = (Resolve-Path .\dist\pmxcli-windows-amd64.exe).Path
           $expected = python pmxcli --version
           $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'private-test'
-          $dir = Join-Path $env:USERPROFILE '.proxmox'
+          $dir = Join-Path $env:USERPROFILE '.pmxcli'
           New-Item -Type Directory -Path $dir -Force | Out-Null
           Set-Location $env:USERPROFILE
           if ((& $exe --version) -ne $expected) { throw 'Wrong version' }
@@ -92,9 +92,11 @@ jobs:
           if (-not ((& $exe resources --preview) -match 'GET /cluster/resources')) { throw 'Expected preview' }
           if (-not ((& $exe vm-stop --node lab --vmid 901 --preview) -match 'PREVIEW ONLY')) { throw 'Expected preview' }
           $config = Join-Path $dir 'config'
-          & $exe config-init
+          # The interactive prompt is covered with mocked input by the unit tests.
+          New-Item -Type File -Path $config | Out-Null
           $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-          if (-not (Test-Path $config)) { throw "Config missing" }
+          icacls $config /setowner "*$sid"
+          icacls $config /inheritance:r /grant:r "*${sid}:F"
           Set-Content $config 'cluster=lab.example.org','key=demo@pve!test=placeholder' -Encoding utf8
           if (-not ((& $exe config-check) -match 'Configuration OK')) { throw 'Private configuration failed' }
           Add-Content $config 'port=0' -Encoding utf8

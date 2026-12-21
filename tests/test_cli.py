@@ -70,16 +70,32 @@ class OfflineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Multiple matches"):
                 main(["vm-status", "demo"])
 
-    def test_template_is_private_and_never_replaced(self):
+    def test_config_init_is_private_and_never_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / ".proxmox" / "config"
-            cli["init_config"](target)
+            target = Path(tmp) / ".pmxcli" / "config"
+            key = "demo@pve!test=placeholder"
+            with patch("builtins.input", return_value="192.0.2.10"), patch(
+                    "getpass.getpass", return_value=key), patch.dict(main.__globals__, CONFIG=target):
+                main(["config-init"])
+                main(["config-check"])
+            self.assertEqual(cli["config"](target), ("192.0.2.10", 8006, key, ""))
+            self.assertNotIn(key, self.output.getvalue())
             with target.open() as f:
                 cli["check_private_file"](f)
             target.write_text("existing file")
             with self.assertRaises(ValueError):
                 cli["init_config"](target)
             self.assertEqual(target.read_text(), "existing file")
+
+    def test_config_init_invalid_or_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / ".pmxcli" / "config"
+            for host, value in [("https://lab", "bad"), ("lab:8006", "bad"),
+                                ("lab", "invalid"), ("lab", KeyboardInterrupt())]:
+                with patch("builtins.input", return_value=host), patch(
+                        "getpass.getpass", side_effect=[value]), self.assertRaises(ValueError):
+                    cli["init_config"](target)
+                self.assertFalse(target.exists())
 
     def test_config_mode(self):
         with tempfile.TemporaryDirectory() as tmp:

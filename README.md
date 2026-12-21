@@ -10,13 +10,13 @@ The Python client includes searchable help for 716 API operations. I can preview
 
 ## Upgrading from an earlier release
 
-The executable is now `pmxcli`. Update your scripts and aliases. Your existing `~/.proxmox/config` still works. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
+The executable is now `pmxcli`. Update your scripts and aliases. Starting with v1.6.0, pmxcli reads only `~/.pmxcli/config`. It leaves `~/.proxmox/config` untouched. Run `pmxcli config-init` once and carry over any custom port and verified fingerprint before connecting. Homebrew users can run `brew install anibalojeda/tap/pmxcli` and verify with `pmxcli --version`.
 
 ## Standalone downloads
 
 **Windows x64 preview:** [PowerShell installation and configuration guide](WINDOWS.md). The Windows preview bundles Python and pywin32 in one executable. To run the Windows source directly, install pywin32 first.
 
-Starting with v1.2.0, choose a [release binary](https://github.com/anibalojeda/pmxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration stays in `~/.proxmox/config`.
+Starting with v1.2.0, choose a [release binary](https://github.com/anibalojeda/pmxcli/releases) for your system. The Python runtime and API catalog are bundled. Your private configuration lives in `~/.pmxcli/config`.
 
 | System | Download |
 | --- | --- |
@@ -71,15 +71,14 @@ pmxcli vm-status 101 --preview
 
 Create a dedicated API token under **Datacenter → Permissions → API Tokens**. For inventory, start with read-only access such as PVEAuditor on the required paths. With privilege separation, effective access is limited by both the user and the token. Grant only what the intended operation needs.
 
-Create a private configuration file outside the repository. If one already exists, edit it in place.
+Run the interactive setup from a terminal.
 
 ```sh
-mkdir -p ~/.proxmox
-chmod 700 ~/.proxmox
-(umask 077 && touch ~/.proxmox/config)
-chmod 600 ~/.proxmox/config
-${EDITOR:-vi} ~/.proxmox/config
+pmxcli config-init
+pmxcli config-check
 ```
+
+Enter the cluster IP or hostname, then paste the full API key in the form `user@realm!token-id=secret`. The key stays hidden while you type. Do not include the `key=` prefix. Neither command contacts the cluster. Setup creates `~/.pmxcli/config` with owner-only access and refuses to overwrite it. Edit that file to change the default port or set a verified fingerprint.
 
 Example configuration with placeholders:
 
