@@ -9,6 +9,7 @@ import hashlib
 import ipaddress
 import http.client
 import json
+import re
 import os
 from pathlib import Path
 import socket
@@ -17,7 +18,7 @@ import stat
 import sys
 import tempfile
 
-__version__ = "1.8.0"
+__version__ = "1.8.1"
 CONFIG = Path.home() / ".pmxcli/config"
 
 
@@ -245,7 +246,84 @@ def validate_config(opts):
     return host, port, token, pin
 
 
-def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None):
+class ProxmoxError(ValueError):
+    def __init__(self, status, lines):
+        self.status = status
+        super().__init__("\n".join(lines))
+
+
+SENSITIVE = re.compile(
+    r"password|passwd|passphrase|secret|token|ticket|cookie|authorization|csrf|"
+    r"credential|private[-_ ]?key|api[-_ ]?key|sshkeys|^key$|^otp$|^pass$|^tfa[-_]response$", re.I)
+UNSAFE_DETAIL = re.compile(
+    r"(?i)\b(?:bearer|basic)\s+\S+|PVE(?:APIToken|AuthCookie|:[^ ]+:)|"
+    r"-----BEGIN|://[^/\s]+@|(?:password|passwd|passphrase|secret|token|ticket|"
+    r"cookie|authorization|csrf\w*|credential|key|otp|pass)[\"']?\s*[:=]")
+
+
+def api_error(response, endpoint, token, headers, fields):
+    """Only display bounded, sanitized error fields, never the entire response."""
+    hidden = {token, *token.partition("=")[::2]}
+    for key, value in headers.items():
+        if SENSITIVE.search(key):
+            hidden.update((value, value.partition("=")[2]))
+    for key, value in fields:
+        if SENSITIVE.search(key):
+            hidden.add(str(value))
+    secrets_to_hide = sorted({variant for v in hidden if v for variant in
+                              (v, quote(v, safe=""), quote_plus(v))}, key=len, reverse=True)
+
+    def clean(value):
+        if not isinstance(value, str):
+            return ""
+        for secret in secrets_to_hide:
+            value = value.replace(secret, "[redacted]")
+        value = " ".join("".join(c if c.isprintable() else " " for c in value).split())
+        if UNSAFE_DETAIL.search(value):
+            return "[redacted]"
+        return value[:512]
+
+    payload = {}
+    try:
+        raw = response.read(65537)
+        if raw and len(raw) <= 65536:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                payload = data
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        pass  # Keep the original HTTP failure even if the error body is unreadable.
+
+    path = endpoint.partition("?")[0]
+    target = re.match(r"^nodes/([A-Za-z0-9_.-]+)/(qemu|lxc)/([0-9]+)(?:/|$)", path)
+    title = "Proxmox API request failed"
+    if target:
+        kind = "VM" if target[2] == "qemu" else "Container"
+        action = re.fullmatch(r"status/(shutdown|start|stop|reset|reboot|suspend|resume)", path[target.end():])
+        title = f"{kind} {action[1] if action else 'request'} failed"
+    lines = ["ERROR: " + title, ""]
+    if target:
+        lines.extend(["Node:       " + clean(target[1]), "VMID:       " + target[3]])
+    lines.append(f"HTTP:       {response.status}")
+    reason = clean(response.reason) or http.client.responses.get(response.status, "")
+    message = clean(payload.get("message"))
+    if not message:
+        message = clean(payload.get("error"))
+    if reason:
+        lines.append("Reason:     " + reason)
+    if message and message != reason:
+        lines.append("Message:    " + message)
+    errors = payload.get("errors")
+    if isinstance(errors, dict):
+        for key, value in list(errors.items())[:20]:
+            if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", key):
+                continue
+            detail = "[redacted]" if SENSITIVE.search(key) else clean(value)
+            if detail:
+                lines.append(f"Parameter:  {clean(key)} - {detail}")
+    return ProxmoxError(response.status, lines)
+
+
+def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None, fields=None):
     host, port, token, pin = settings
     conn = tls_connection(host, port, verify=not pin)
     try:
@@ -258,7 +336,11 @@ def fetch(settings, endpoint, method="GET", body=None, headers=None, output=None
         conn.request(method, "/api2/json/" + endpoint, body=body, headers=headers)
         response = conn.getresponse()
         if not 200 <= response.status < 300:
-            raise ValueError(f"HTTP {response.status} from Proxmox. Check parameters and permissions.")
+            if fields is None:
+                fields = parse_qsl(endpoint.partition("?")[2])
+                if isinstance(body, str):
+                    fields.extend(parse_qsl(body))
+            raise api_error(response, endpoint, token, headers, fields)
         if output:
             if response.status != 200:
                 raise ValueError(f"Expected a full download, got HTTP {response.status}.")
@@ -296,7 +378,8 @@ def doctor(path):
             value = action()
         except errors as exc:
             match = re.match(r"HTTP (\d{3}) from Proxmox", str(exc))
-            detail = f"HTTP {match[1]}. " if match else ""
+            status = exc.status if isinstance(exc, ProxmoxError) else (match[1] if match else None)
+            detail = f"HTTP {status}. " if status else ""
             results[i] = ("warning" if warning else "failed", detail + hint)
             return None
         results[i] = ("passed", "")
@@ -478,10 +561,9 @@ def cluster(settings, status, items):
         for n in nodes])
 
 
-import re
 import shutil
 import secrets
-from urllib.parse import urlencode, quote
+from urllib.parse import urlencode, quote, quote_plus, parse_qsl
 from contextlib import ExitStack
 
 HELP = ("-h", "-help", "--help")
@@ -890,12 +972,14 @@ def main(argv):
         else:
             headers["Content-Type"]="application/x-www-form-urlencoded"
             body=urlencode(fields).encode()
-        result=fetch(config(CONFIG),endpoint,method,body,headers,output)
+        result=fetch(config(CONFIG),endpoint,method,body,headers,output,fields)
         print(json.dumps(result,indent=2))
 
 
 if __name__=="__main__":
     try:
         main(sys.argv[1:])
+    except ProxmoxError as exc:
+        sys.exit(str(exc))
     except (OSError,ValueError,http.client.HTTPException,KeyError,TypeError) as exc:
         sys.exit(f"pmxcli: {exc}")

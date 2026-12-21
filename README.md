@@ -196,6 +196,24 @@ Most names combine the HTTP method and path, with path fields written as `by-FIE
 
 ## Troubleshooting
 
+Failed API requests show the HTTP status and reason, plus a distinct Proxmox
+message and parameter errors when available. VM and container requests include
+the node and guest ID. For example, a simulated shutdown failure might report:
+
+```text
+ERROR: VM shutdown failed
+
+Node:       pve01
+VMID:       138
+HTTP:       500
+Reason:     Internal Server Error
+Message:    VM is locked (backup)
+```
+
+pmxcli masks known credentials and sensitive fields and omits raw response bodies.
+Review server-provided text for private details before sharing it. A failed request
+is never automatically retried.
+
 | Symptom | What to check |
 | --- | --- |
 | HTTP 401 | Token ID, secret, realm and expiration |
